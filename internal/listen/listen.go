@@ -100,17 +100,6 @@ func (e Entry) FilterValue() string {
 	return strings.ToLower(strings.Join(parts, " "))
 }
 
-// FilterPort returns entries whose local port matches.
-func FilterPort(entries []Entry, port uint16) []Entry {
-	out := make([]Entry, 0, 4)
-	for _, e := range entries {
-		if e.Port == port {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
 // FilterProto keeps TCP and/or UDP rows. If both flags are false, all rows are kept.
 func FilterProto(entries []Entry, tcp, udp bool) []Entry {
 	if tcp == udp {

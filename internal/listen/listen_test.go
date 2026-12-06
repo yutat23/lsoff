@@ -10,18 +10,6 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-func TestFilterPort(t *testing.T) {
-	in := []Entry{
-		{Proto: TCP, Port: 80, Addr: "0.0.0.0", PID: 1, Name: "nginx"},
-		{Proto: TCP, Port: 443, Addr: "0.0.0.0", PID: 1, Name: "nginx"},
-		{Proto: UDP, Port: 80, Addr: "127.0.0.1", PID: 2, Name: "app"},
-	}
-	got := FilterPort(in, 80)
-	if len(got) != 2 {
-		t.Fatalf("got %d entries, want 2", len(got))
-	}
-}
-
 func TestFilterProto(t *testing.T) {
 	in := []Entry{
 		{Proto: TCP, Port: 80},
@@ -150,19 +138,6 @@ func TestKillIdentityMismatch(t *testing.T) {
 	err := Kill(Ident{PID: ppid, Start: 1})
 	if err == nil {
 		t.Fatal("expected identity mismatch or open error, not success")
-	}
-}
-
-func TestUniqueIdents(t *testing.T) {
-	in := []Entry{
-		{PID: 10, Start: 100},
-		{PID: 0, Start: 1},
-		{PID: 10, Start: 100},
-		{PID: 11, Start: 200},
-	}
-	got := UniqueIdents(in)
-	if len(got) != 2 || got[0] != (Ident{PID: 10, Start: 100}) || got[1] != (Ident{PID: 11, Start: 200}) {
-		t.Fatalf("%v", got)
 	}
 }
 

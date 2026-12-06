@@ -19,20 +19,45 @@ var (
 	errIdentityMismatch = errors.New("process identity changed (pid reused?)")
 )
 
-// UniqueIdents returns distinct positive PIDs in first-seen order, with the
-// start token captured for that row.
-func UniqueIdents(entries []Entry) []Ident {
-	seen := make(map[int]struct{}, len(entries))
-	out := make([]Ident, 0, len(entries))
+// KillTargets returns distinct positive PIDs in first-seen order.
+//
+// If rows for the same PID carry different non-zero Start tokens, that PID was
+// likely reused between reads; it is reported in conflicts (in first-seen
+// order) and excluded from ids. If some rows carry Start 0 and others a
+// non-zero Start, the non-zero token is used.
+func KillTargets(entries []Entry) (ids []Ident, conflicts []int) {
+	type state struct {
+		start    uint64
+		conflict bool
+	}
+	order := make([]int, 0, len(entries))
+	byPID := make(map[int]*state, len(entries))
 	for _, e := range entries {
 		if e.PID <= 0 {
 			continue
 		}
-		if _, ok := seen[e.PID]; ok {
+		st, ok := byPID[e.PID]
+		if !ok {
+			byPID[e.PID] = &state{start: e.Start}
+			order = append(order, e.PID)
 			continue
 		}
-		seen[e.PID] = struct{}{}
-		out = append(out, e.Ident())
+		if e.Start == 0 {
+			continue
+		}
+		if st.start == 0 {
+			st.start = e.Start
+		} else if st.start != e.Start {
+			st.conflict = true
+		}
 	}
-	return out
+	for _, pid := range order {
+		st := byPID[pid]
+		if st.conflict {
+			conflicts = append(conflicts, pid)
+			continue
+		}
+		ids = append(ids, Ident{PID: pid, Start: st.start})
+	}
+	return ids, conflicts
 }
