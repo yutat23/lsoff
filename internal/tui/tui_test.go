@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -1013,14 +1014,14 @@ func TestDockerDetailLinesStartAtColumnZero(t *testing.T) {
 			svc = i
 		}
 		if trimmed := strings.TrimLeft(line, " "); trimmed != line &&
-			(strings.HasPrefix(trimmed, "PORT  ") || strings.HasPrefix(trimmed, "ID    ")) {
+			(strings.HasPrefix(trimmed, "PORT  ") || strings.HasPrefix(trimmed, "ID    ") || strings.HasPrefix(trimmed, "UP    ")) {
 			t.Fatalf("line %d has leading padding before a detail label: %q", i, line)
 		}
 	}
-	if svc < 0 || svc+3 >= len(lines) {
+	if svc < 0 || svc+4 >= len(lines) {
 		t.Fatalf("SVC detail line missing or block truncated:\n%s", strings.Join(lines, "\n"))
 	}
-	for i, want := range []string{"SRC   docker", "PORT  80/tcp", "ID    abcdef123456"} {
+	for i, want := range []string{"SRC   docker", "PORT  80/tcp", "ID    abcdef123456", "UP    -"} {
 		if got := strings.TrimRight(lines[svc+1+i], " "); got != want {
 			t.Fatalf("detail line %d = %q, want %q", svc+1+i, got, want)
 		}
@@ -1065,10 +1066,10 @@ func TestDockerDetailSanitized(t *testing.T) {
 			svc = i
 		}
 	}
-	if svc < 0 || svc+4 >= len(lines) {
+	if svc < 0 || svc+5 >= len(lines) {
 		t.Fatalf("SVC detail line missing or block truncated:\n%s", strings.Join(lines, "\n"))
 	}
-	for i, want := range []string{"SRC   docker", "PORT  80/tcp x", "ID    abc xyz", "1 listening sockets"} {
+	for i, want := range []string{"SRC   docker", "PORT  80/tcp x", "ID    abc xyz", "UP    -", "1 listening sockets"} {
 		if got := strings.TrimRight(lines[svc+1+i], " "); got != want {
 			t.Fatalf("line %d after SVC = %q, want %q", 1+i, got, want)
 		}
@@ -1135,7 +1136,8 @@ func TestViewFitsWidth(t *testing.T) {
 	chrome := func(addr string) listen.Entry {
 		return listen.Entry{
 			Proto: listen.TCP, Port: 3000, Addr: addr, PID: 900, Start: 1,
-			Name: "Google Chrome Helper (Renderer)", Path: longPath,
+			StartTime: time.Date(2026, 12, 6, 1, 2, 3, 0, time.UTC),
+			Name:      "Google Chrome Helper (Renderer)", Path: longPath,
 			Cmdline: strings.Repeat("x", 300), Cwd: "/" + strings.Repeat("y", 299), Project: "lsoff",
 		}
 	}
@@ -1258,7 +1260,7 @@ func TestViewFitsWidth(t *testing.T) {
 
 // minViewHeight is the smallest terminal the fixed chrome (title, search,
 // header, detail block, status or confirm box, footer) fits in with one row.
-const minViewHeight = 13
+const minViewHeight = 9 + detailLines
 
 // TestViewFitsHeight: the kill confirmation box is three lines where the
 // status line is one, so with a full page of rows the view used to be one
@@ -1928,5 +1930,154 @@ func TestOpenInBrowserReloadDoesNotRetargetURL(t *testing.T) {
 	m = next.(model)
 	if m.err != nil || m.status != "opening "+wantURL {
 		t.Fatalf("after openedMsg: err=%v status=%q", m.err, m.status)
+	}
+}
+
+func TestFormatUptime(t *testing.T) {
+	cases := []struct {
+		d    time.Duration
+		want string
+	}{
+		{-5 * time.Second, "0s"},
+		{0, "0s"},
+		{500 * time.Millisecond, "0s"},
+		{45 * time.Second, "45s"},
+		{59*time.Second + 999*time.Millisecond, "59s"},
+		{time.Minute, "1m"},
+		{12*time.Minute + 34*time.Second, "12m"},
+		{59*time.Minute + 59*time.Second, "59m"},
+		{time.Hour, "1h"},
+		{3 * time.Hour, "3h"},
+		{3*time.Hour + 12*time.Minute, "3h12m"},
+		{3*time.Hour + 12*time.Minute + 59*time.Second, "3h12m"},
+		{23*time.Hour + 59*time.Minute, "23h59m"},
+		{24 * time.Hour, "1d"},
+		{48 * time.Hour, "2d"},
+		{48*time.Hour + 30*time.Minute, "2d"},
+		{52*time.Hour + 15*time.Minute, "2d4h"},
+	}
+	for _, tc := range cases {
+		if got := formatUptime(tc.d); got != tc.want {
+			t.Errorf("formatUptime(%v) = %q, want %q", tc.d, got, tc.want)
+		}
+	}
+}
+
+func stubNowAndLocal(t *testing.T, current time.Time, loc *time.Location) {
+	t.Helper()
+	prevNow := now
+	prevLoc := time.Local
+	now = func() time.Time { return current }
+	time.Local = loc
+	t.Cleanup(func() {
+		now = prevNow
+		time.Local = prevLoc
+	})
+}
+
+func TestDetailPaneUptime(t *testing.T) {
+	jst := time.FixedZone("JST", 9*3600)
+	start := time.Date(2026, 12, 6, 1, 4, 0, 0, time.UTC) // 2026-12-06 10:04 JST
+	current := start.Add(3*time.Hour + 12*time.Minute)    // 2026-12-06 13:16 JST
+	stubNowAndLocal(t, current, jst)
+
+	render := func(entries []listen.Entry) []string {
+		var mm tea.Model = newModel(false, false, false, false, "")
+		mm, _ = mm.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+		mm, _ = mm.Update(loadedMsg{gen: mm.(model).loadGen, entries: entries})
+		lines := strings.Split(mm.View(), "\n")
+		for i := range lines {
+			lines[i] = strings.TrimRight(listen.SanitizeDisplay(lines[i]), " ")
+		}
+		return lines
+	}
+
+	findUP := func(lines []string) (string, bool) {
+		for _, line := range lines {
+			if strings.HasPrefix(line, "UP    ") {
+				return line, true
+			}
+		}
+		return "", false
+	}
+
+	dockerEntry := listen.Entry{
+		Proto: listen.TCP, Port: 8080, Addr: "0.0.0.0", Name: "docker:web",
+		Source: listen.SourceDocker, ContainerID: "abcdef123456", ContainerPort: 80, ContainerProtocol: "tcp",
+	}
+	cases := []struct {
+		name   string
+		entry  listen.Entry
+		wantUP string
+	}{
+		{
+			name:   "known start time",
+			entry:  listen.Entry{Proto: listen.TCP, Port: 8080, Addr: "127.0.0.1", PID: 10, Name: "node", StartTime: start},
+			wantUP: "UP    3h12m  (since 2026-12-06 10:04)",
+		},
+		{
+			name:   "future start time omits negative duration",
+			entry:  listen.Entry{Proto: listen.TCP, Port: 8080, Addr: "127.0.0.1", PID: 10, Name: "node", StartTime: current.Add(5 * time.Minute)},
+			wantUP: "UP    since 2026-12-06 13:21",
+		},
+		{
+			name:   "unknown start time",
+			entry:  listen.Entry{Proto: listen.TCP, Port: 8080, Addr: "127.0.0.1", PID: 10, Name: "node"},
+			wantUP: "UP    -",
+		},
+		{
+			name:   "docker row",
+			entry:  dockerEntry,
+			wantUP: "UP    -",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := render([]listen.Entry{tc.entry})
+			got, ok := findUP(lines)
+			if !ok {
+				t.Fatalf("UP line missing:\n%s", strings.Join(lines, "\n"))
+			}
+			if got != tc.wantUP {
+				t.Fatalf("UP line = %q, want %q", got, tc.wantUP)
+			}
+		})
+	}
+
+	// Nothing selected renders blank detail lines instead of an UP label.
+	emptyLines := render(nil)
+	if line, ok := findUP(emptyLines); ok {
+		t.Fatalf("unexpected UP line with nothing selected: %q", line)
+	}
+}
+
+func TestDetailPaneHeightConstantAcrossSelections(t *testing.T) {
+	start := time.Date(2026, 12, 6, 1, 4, 0, 0, time.UTC)
+	stubNowAndLocal(t, start.Add(2*time.Hour), time.UTC)
+
+	lineCount := func(entries []listen.Entry) int {
+		var mm tea.Model = newModel(false, false, false, false, "")
+		mm, _ = mm.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+		mm, _ = mm.Update(loadedMsg{gen: mm.(model).loadGen, entries: entries})
+		return len(strings.Split(mm.View(), "\n"))
+	}
+
+	procKnown := lineCount([]listen.Entry{
+		{Proto: listen.TCP, Port: 8080, Addr: "127.0.0.1", PID: 10, Name: "node", StartTime: start},
+	})
+	procUnknown := lineCount([]listen.Entry{
+		{Proto: listen.TCP, Port: 8080, Addr: "127.0.0.1", PID: 10, Name: "node"},
+	})
+	dockerRow := lineCount([]listen.Entry{
+		{
+			Proto: listen.TCP, Port: 8080, Addr: "0.0.0.0", Name: "docker:web",
+			Source: listen.SourceDocker, ContainerID: "abcdef123456", ContainerPort: 80, ContainerProtocol: "tcp",
+		},
+	})
+	empty := lineCount(nil)
+
+	if procKnown != procUnknown || procKnown != dockerRow || procKnown != empty {
+		t.Fatalf("view line counts differ: process(known)=%d process(unknown)=%d docker=%d empty=%d",
+			procKnown, procUnknown, dockerRow, empty)
 	}
 }

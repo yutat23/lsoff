@@ -19,6 +19,7 @@ const (
 	viewFilterY  = 1
 	viewHeaderY  = 2
 	viewRowsY    = 3
+	detailLines  = 5
 	autoInterval = 2 * time.Second
 )
 
@@ -222,6 +223,10 @@ var writeClipboard = clipboard.WriteAll
 // openURL opens a URL in the default browser for o. Tests replace it so they
 // never launch a real browser.
 var openURL = browser.Open
+
+// now returns the current time for uptime formatting. Tests replace it for
+// deterministic rendering.
+var now = time.Now
 
 func killCmd(id listen.Ident) tea.Cmd {
 	return func() tea.Msg {
@@ -764,8 +769,13 @@ func (m *model) clamp() {
 	}
 }
 
+// pageSize returns how many table rows fit in the terminal height. The fixed
+// chrome is 3 header lines (title, search, column header), detailLines detail
+// lines, 3 lines for the kill confirmation box (which drops the 1-line spacer
+// above the detail pane, so a normal view is one line shorter), and 2 footer
+// lines (rule and shortcuts): 8 + detailLines = 13 lines total.
 func (m model) pageSize() int {
-	h := m.height - 12
+	h := m.height - (8 + detailLines)
 	if h < 1 {
 		return 1
 	}
@@ -851,13 +861,15 @@ func (m model) View() string {
 			b.WriteString(pathStyle.Render("SRC   docker") + "\n")
 			b.WriteString(pathStyle.Render("PORT  "+truncate(listen.SanitizeDisplay(fmt.Sprintf("%d/%s", e.ContainerPort, e.ContainerProtocol)), detail)) + "\n")
 			b.WriteString(pathStyle.Render("ID    "+dash(truncate(listen.SanitizeDisplay(e.ContainerID), detail))) + "\n")
+			b.WriteString(pathStyle.Render("UP    -") + "\n")
 		} else {
 			b.WriteString(pathStyle.Render("PATH  "+dash(truncate(listen.SanitizeDisplay(e.Path), detail))) + "\n")
 			b.WriteString(pathStyle.Render("CMD   "+dash(truncate(listen.SanitizeDisplay(e.Cmdline), detail))) + "\n")
 			b.WriteString(pathStyle.Render("CWD   "+dash(truncate(listen.SanitizeDisplay(listen.ShortCwd(e.Cwd)), detail))) + "\n")
+			b.WriteString(pathStyle.Render("UP    "+truncate(formatStartDetail(e.StartTime, now()), detail)) + "\n")
 		}
 	} else {
-		b.WriteString("\n\n\n\n")
+		b.WriteString(strings.Repeat("\n", detailLines))
 	}
 
 	switch {
@@ -1045,6 +1057,50 @@ func dash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+// formatStartDetail formats the UP detail value as uptime plus local start
+// time. A zero start time becomes "-"; a future start time (after a clock
+// step) omits the duration rather than showing a negative one.
+func formatStartDetail(start, current time.Time) string {
+	if start.IsZero() {
+		return "-"
+	}
+	since := start.In(time.Local).Format("2006-01-02 15:04")
+	d := current.Sub(start)
+	if d < 0 {
+		return "since " + since
+	}
+	return fmt.Sprintf("%s  (since %s)", formatUptime(d), since)
+}
+
+// formatUptime formats a non-negative duration using at most two units,
+// dropping a zero minor unit (e.g. "45s", "12m", "3h", "3h12m", "2d", "2d4h").
+func formatUptime(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	const day = 24 * time.Hour
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int64(d/time.Second))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int64(d/time.Minute))
+	case d < day:
+		h := int64(d / time.Hour)
+		m := int64((d % time.Hour) / time.Minute)
+		if m == 0 {
+			return fmt.Sprintf("%dh", h)
+		}
+		return fmt.Sprintf("%dh%dm", h, m)
+	default:
+		days := int64(d / day)
+		h := int64((d % day) / time.Hour)
+		if h == 0 {
+			return fmt.Sprintf("%dd", days)
+		}
+		return fmt.Sprintf("%dd%dh", days, h)
+	}
 }
 
 // renderParts renders each part with style, cut together to at most width

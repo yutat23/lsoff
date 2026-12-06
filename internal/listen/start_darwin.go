@@ -9,6 +9,7 @@ import "C"
 
 import (
 	"fmt"
+	"time"
 	"unsafe"
 )
 
@@ -32,4 +33,8 @@ func procStartToken(pid int) (uint64, error) {
 		return 0, errNoIdentity
 	}
 	return token, nil
+}
+
+func startClock() func(token uint64) (time.Time, bool) {
+	return darwinStartToTime
 }

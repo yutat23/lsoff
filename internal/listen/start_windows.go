@@ -2,7 +2,11 @@
 
 package listen
 
-import "golang.org/x/sys/windows"
+import (
+	"time"
+
+	"golang.org/x/sys/windows"
+)
 
 func processStartToken(h windows.Handle) (uint64, error) {
 	var created, exit, kernel, user windows.Filetime
@@ -19,4 +23,8 @@ func procStartToken(pid int) (uint64, error) {
 	}
 	defer windows.CloseHandle(h)
 	return processStartToken(h)
+}
+
+func startClock() func(token uint64) (time.Time, bool) {
+	return filetimeToTime
 }
