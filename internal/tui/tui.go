@@ -45,6 +45,7 @@ var (
 	headerRow  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("249"))
 	tcpStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
 	udpStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
+	scopeStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
 	selStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("230")).Background(lipgloss.Color("63"))
 	confirmBox = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
@@ -88,27 +89,28 @@ const (
 )
 
 type model struct {
-	all       []listen.Entry
-	rows      []viewRow
-	cursor    int
-	offset    int
-	width     int
-	height    int
-	filter    textinput.Model
-	filtering bool
-	confirm   bool
-	status    string
-	loading   bool
-	loadGen   int
-	wantTCP   bool
-	wantUDP   bool
-	onlyPID   bool
-	ipFamily  IPFamilyFilter
-	auto      bool
-	autoGen   int
-	sortKey   listen.SortKey
-	sortDesc  bool
-	expanded  map[groupKey]bool
+	all         []listen.Entry
+	rows        []viewRow
+	cursor      int
+	offset      int
+	width       int
+	height      int
+	filter      textinput.Model
+	filtering   bool
+	confirm     bool
+	status      string
+	loading     bool
+	loadGen     int
+	wantTCP     bool
+	wantUDP     bool
+	onlyPID     bool
+	nonLoopback bool
+	ipFamily    IPFamilyFilter
+	auto        bool
+	autoGen     int
+	sortKey     listen.SortKey
+	sortDesc    bool
+	expanded    map[groupKey]bool
 
 	// err is the failure of the last user action (a kill or a copy) and
 	// loadErr that of the last load. They are kept apart so a successful
@@ -133,27 +135,28 @@ type model struct {
 }
 
 // Run starts the interactive TUI.
-func Run(tcp, udp, onlyPID bool, query string) error {
-	m := newModel(tcp, udp, onlyPID, query)
+func Run(tcp, udp, onlyPID, nonLoopback bool, query string) error {
+	m := newModel(tcp, udp, onlyPID, nonLoopback, query)
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err := p.Run()
 	return err
 }
 
-func newModel(tcp, udp, onlyPID bool, query string) model {
+func newModel(tcp, udp, onlyPID, nonLoopback bool, query string) model {
 	ti := textinput.New()
 	ti.Placeholder = "/ to search"
 	ti.CharLimit = 80
 	ti.Prompt = "Search: "
 	ti.SetValue(query)
 	m := model{
-		filter:   ti,
-		loading:  true,
-		loadGen:  1,
-		wantTCP:  tcp,
-		wantUDP:  udp,
-		onlyPID:  onlyPID,
-		expanded: make(map[groupKey]bool),
+		filter:      ti,
+		loading:     true,
+		loadGen:     1,
+		wantTCP:     tcp,
+		wantUDP:     udp,
+		onlyPID:     onlyPID,
+		nonLoopback: nonLoopback,
+		expanded:    make(map[groupKey]bool),
 	}
 	if query != "" {
 		m.filtering = true
@@ -481,6 +484,15 @@ func (m model) updateTable(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.applyFilter()
 		return m, nil
+	case "e", "E":
+		m.nonLoopback = !m.nonLoopback
+		if m.nonLoopback {
+			m.setStatus("showing non-loopback listeners only")
+		} else {
+			m.setStatus("showing all listeners")
+		}
+		m.applyFilter()
+		return m, nil
 	case "4":
 		m.toggleIPFamily(IPFamilyV4)
 		return m, nil
@@ -638,6 +650,9 @@ func (m *model) applyFilter() {
 	if m.onlyPID {
 		entries = listen.FilterHasPID(entries)
 	}
+	if m.nonLoopback {
+		entries = listen.FilterNonLoopback(entries)
+	}
 	if m.ipFamily != IPFamilyAll {
 		familyEntries := make([]listen.Entry, 0, len(entries))
 		for _, e := range entries {
@@ -749,6 +764,9 @@ func (m model) View() string {
 	flags := protoLabel(m.wantTCP, m.wantUDP)
 	if m.onlyPID {
 		flags += "  pid"
+	}
+	if m.nonLoopback {
+		flags += "  non-loopback"
 	}
 	meta := []string{fmt.Sprintf("  %d/%d%s%s  %s%s", len(m.rows), len(m.all), flags, ipFamilyLabel(m.ipFamily), m.sortKey.String(), arrow)}
 	if m.auto {
@@ -938,23 +956,36 @@ func (m model) formatRow(r viewRow, selected bool) string {
 	maxName := max(8, m.width-colProcessX)
 	// Text columns are truncated and padded by display width: CJK characters
 	// take two cells, so %-21s / %-14s would shift every column after them.
+	// ADDRESS keeps its 21-cell column width: 19 cells for the address, one
+	// space, and a 1-cell ASCII "!" marker for non-loopback rows (ambiguous-
+	// width symbols would shift columns on CJK terminals).
 	name = truncate(name, maxName)
-	addr := padRight(truncate(listen.SanitizeDisplay(e.Addr), 21), 21)
+	addr := padRight(truncate(listen.SanitizeDisplay(e.Addr), 19), 19)
+	scopeMark := " "
+	if r.nonLoopback {
+		scopeMark = "!"
+	}
 	proto := fmt.Sprintf("%-5s", e.Proto.String())
-	rest := fmt.Sprintf("  %5d  %s  %7s  %s  %s", e.Port, addr, pidCell(e.PID), padRight(truncate(proj, 14), 14), name)
+	portAndAddr := fmt.Sprintf("  %5d  %s ", e.Port, addr)
+	tail := fmt.Sprintf("  %7s  %s  %s", pidCell(e.PID), padRight(truncate(proj, 14), 14), name)
 	mark := " " + r.markCell() + " "
 	// Cut the plain line before styling it: cutting styled text by cells could
 	// split an escape sequence or drop the reset.
-	line := truncate(mark+proto+rest, m.width)
+	line := truncate(mark+proto+portAndAddr+scopeMark+tail, m.width)
 	if selected {
 		return selStyle.Render(padRight(line, m.width))
 	}
-	after, ok := strings.CutPrefix(line, mark+proto)
+	afterProto, ok := strings.CutPrefix(line, mark+proto)
 	if !ok {
 		// The cut went into PROTO itself; too narrow to color it.
 		return line
 	}
-	return mark + protoCell(e.Proto) + after
+	if r.nonLoopback {
+		if afterScope, ok := strings.CutPrefix(afterProto, portAndAddr+scopeMark); ok {
+			return mark + protoCell(e.Proto) + portAndAddr + scopeStyle.Render(scopeMark) + afterScope
+		}
+	}
+	return mark + protoCell(e.Proto) + afterProto
 }
 
 func protoCell(p listen.Proto) string {

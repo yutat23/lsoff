@@ -73,7 +73,7 @@ func run(args []string, in io.Reader, out, errw io.Writer) error {
 
 	useTUI := cfg.port == nil && !cfg.json && !cfg.kill && isTTY(out)
 	if useTUI {
-		return tui.Run(cfg.tcp, cfg.udp, cfg.pid, cfg.query)
+		return tui.Run(cfg.tcp, cfg.udp, cfg.pid, cfg.nonLoopback, cfg.query)
 	}
 	entries, err := listAll()
 	if err != nil {
@@ -337,6 +337,7 @@ TUI:
   click header           sort by column
   p                      hide rows with an unknown PID
   4 / 6                  IPv4 / IPv6 only (same key again shows both)
+  e                      only listeners not bound to loopback (! marks them)
   y                      copy addr:port
   a                      auto-refresh every 2s
   s / S                  sort / reverse

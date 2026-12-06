@@ -375,6 +375,17 @@ func TestUsageListsTUIKeys(t *testing.T) {
 			t.Fatalf("usage TUI: section does not list %q:\n%s", want, section)
 		}
 	}
+	// Single-letter keys like "e" would match inside "enter" or "home" under
+	// substring search, so check the trimmed key column directly.
+	keySet := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		keySet[strings.TrimSpace(k)] = true
+	}
+	for _, want := range []string{"p", "e"} {
+		if !keySet[want] {
+			t.Fatalf("usage TUI: section does not list %q:\n%s", want, section)
+		}
+	}
 }
 
 // A bare number that cannot be a port is a typo, not a search term.
