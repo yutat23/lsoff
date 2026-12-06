@@ -87,6 +87,7 @@ tcp    8080  127.0.0.1    41233  lsoff    node     /usr/local/bin/node  /usr/loc
 | `6` | Show IPv6 rows only (press again to clear) |
 | `e` | Show non-loopback listeners only (toggle; `!` marks them) |
 | `y` | Copy the selected `addr:port` |
+| `o` | Open the selected TCP listener in a browser |
 | `a` | Auto-refresh every 2 seconds (toggle) |
 | `enter` / `space` / click `▸` | Expand or collapse sockets within a group |
 | `h` / `l` / `←` / `→` | Collapse / expand |
@@ -105,6 +106,8 @@ In the TUI, rows bound to a non-loopback address show a red `!` at the end of th
 
 Known service names (http, postgres, redis, vite, …) are searchable and shown on the `SVC` footer line. Ambiguous ports such as 3000 are aliases-only and have no single display name. Historic ports (echo, chargen) are not included. JSON always includes `"bind_scope"` and may include `"service"` when a display name exists.
 
+Pressing `o` opens the selected TCP listener in the default browser (for a collapsed group, the representative socket, same as `y`). Wildcard addresses open as `127.0.0.1` (`0.0.0.0`) or `[::1]` (`::`) rather than `localhost`, so an IPv4 socket and an IPv6 socket on the same port do not cross over. Ports `443` and `8443` use `https://`; all other ports use `http://`. UDP listeners and link-local IPv6 addresses (`fe80::/10`) are refused. Opening uses `open` on macOS, `xdg-open` on Linux and other Unix systems, and `ShellExecute` on Windows; over SSH or without a desktop session it fails and shows the error on the status line.
+
 After `x`, press `y` to confirm, or `n` / `esc` to cancel. Kill verifies that the process is still the same one that was listed: Linux uses `pidfd_open` (the fd refers to that process, not the PID number), macOS checks `pbi_start_tvsec`/`usec` then signals, and Windows checks `CreationTime` on an open process handle. On Unix it sends SIGTERM first, then SIGKILL if that same process is still alive after 2 seconds. On Windows it uses `TerminateProcess`. pid 1 and the lsoff process itself are never killed.
 
 CLI `-k` follows the same rules. If the same PID appears twice (IPv4 and IPv6), it is killed only once. When stdin is not a TTY, `-y` is required so a pipe cannot kill by accident.
@@ -117,7 +120,7 @@ CLI `-k` follows the same rules. If the same PID appears twice (IPv4 and IPv6), 
 
 ## How it collects data
 
-No external commands (`lsof` / `ss` / `netstat`).
+Listing does not use external commands (`lsof` / `ss` / `netstat`). Opening a listener in a browser with `o` uses the OS opener (`open` on macOS, `xdg-open` on Linux and other Unix systems, `ShellExecute` on Windows).
 
 | OS | API |
 |----|-----|

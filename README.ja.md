@@ -85,6 +85,7 @@ tcp    8080  127.0.0.1    41233  lsoff    node     /usr/local/bin/node  /usr/loc
 | `6` | IPv6 の行だけ表示（もう一度で解除） |
 | `e` | loopback 以外に bind された行だけ表示（切り替え、`!` が目印） |
 | `y` | 選択中の `addr:port` をコピー |
+| `o` | 選択中の TCP リスナーをブラウザで開く |
 | `a` | 2 秒ごとの自動更新（切り替え） |
 | `enter` / `space` / `▸` をクリック | グループ内のソケットを展開・折りたたみ |
 | `h` / `l` / `←` / `→` | 折りたたみ / 展開 |
@@ -103,6 +104,8 @@ TUI では、loopback 以外に bind された行の `ADDRESS` 列の末尾に�
 
 よく使うサービス名（http, postgres, redis, vite, …）は検索でき、フッターの `SVC` に出ます。3000 番のように名前が一つに決まらないポートは検索エイリアスのみです。echo / chargen などの歴史的ポートは入れていません。JSON には常に `"bind_scope"` が含まれ、表示名があるときは `"service"` も付きます。
 
+`o` を押すと、選択中の TCP リスナーを既定のブラウザで開きます（折りたたまれたグループでは `y` と同じく代表ソケットを開きます）。ワイルドカードアドレスは `localhost` ではなく `0.0.0.0` を `127.0.0.1`、`::` を `[::1]` として開くため、同じポートを IPv4 と IPv6 で別プロセスが使っていても取り違えません。ポート `443` と `8443` だけ `https://`、それ以外は `http://` を使います。UDP リスナーとリンクローカル IPv6 アドレス（`fe80::/10`）は開けません。起動には macOS では `open`、Linux やその他の Unix では `xdg-open`、Windows では `ShellExecute` を使います。SSH 経由やデスクトップ環境がない場合は失敗し、エラーをステータス行に表示します。
+
 `x` のあとに `y` で実行、`n` または `esc` でキャンセルします。kill は一覧時のプロセスと同一かを検証します。Linux は `pidfd_open`（fd が PID 番号ではなくそのプロセスを指す）、macOS は `pbi_start_tvsec` / `usec` を確認してから signal、Windows は開いたハンドルの `CreationTime` です。Unix ではまず SIGTERM、2 秒残っていたら同じプロセスへ SIGKILL です。Windows は `TerminateProcess` です。pid 1 と自身は殺しません。
 
 CLI の `-k` も同じです。同じ PID が IPv4/IPv6 で二重に出ていても一度だけ終了します。パイプから呼ぶときは誤爆防止のため `-y` が必要です。
@@ -115,7 +118,7 @@ CLI の `-k` も同じです。同じ PID が IPv4/IPv6 で二重に出ていて
 
 ## OS ごとの取得方法
 
-外部コマンド（`lsof` / `ss` / `netstat`）には依存しません。
+一覧の取得には外部コマンド（`lsof` / `ss` / `netstat`）を使いません。TUI の `o` でブラウザを開くときだけ、OS のオープナー（macOS は `open`、Linux やその他の Unix は `xdg-open`、Windows は `ShellExecute`）を使います。
 
 | OS | API |
 |----|-----|
