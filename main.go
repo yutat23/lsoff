@@ -23,16 +23,17 @@ var listAll = listen.List
 var killOne = listen.Kill
 
 type config struct {
-	tcp     bool
-	udp     bool
-	pid     bool
-	json    bool
-	kill    bool
-	yes     bool
-	help    bool
-	version bool
-	port    *uint16
-	query   string
+	tcp         bool
+	udp         bool
+	pid         bool
+	nonLoopback bool
+	json        bool
+	kill        bool
+	yes         bool
+	help        bool
+	version     bool
+	port        *uint16
+	query       string
 }
 
 type exitError struct {
@@ -82,6 +83,9 @@ func run(args []string, in io.Reader, out, errw io.Writer) error {
 	if cfg.pid {
 		entries = listen.FilterHasPID(entries)
 	}
+	if cfg.nonLoopback {
+		entries = listen.FilterNonLoopback(entries)
+	}
 	if cfg.port != nil {
 		entries = listen.FilterPort(entries, *cfg.port)
 	}
@@ -93,7 +97,7 @@ func run(args []string, in io.Reader, out, errw io.Writer) error {
 		return runKill(cfg, entries, in, out, errw)
 	}
 
-	// -p is a view filter like -t / -u, so an empty result is not an error.
+	// -p and -e are view filters like -t / -u, so an empty result is not an error.
 	// Only an explicit lookup (port or query) that matches nothing exits 1.
 	if len(entries) == 0 && (cfg.port != nil || cfg.query != "") {
 		return &exitError{code: 1, msg: noneFound(cfg)}
@@ -231,6 +235,8 @@ func parseArgs(args []string) (config, error) {
 			cfg.udp = true
 		case a == "-p" || a == "--pid":
 			cfg.pid = true
+		case a == "-e" || a == "--non-loopback":
+			cfg.nonLoopback = true
 		case a == "-j" || a == "--json":
 			cfg.json = true
 		case a == "-k" || a == "--kill":
@@ -309,13 +315,14 @@ Usage:
   lsoff -v           version
 
 Flags:
-  -t, --tcp          TCP only
-  -u, --udp          UDP only
-  -p, --pid          hide rows with an unknown PID
-  -q, --query <str>  search (name, project, path, pid, port); words are AND
-  -j, --json         JSON output
-  -k, --kill         kill processes on <port>
-  -y, --yes          do not ask before -k (required if stdin is not a TTY)
+  -t, --tcp            TCP only
+  -u, --udp            UDP only
+  -p, --pid            hide rows with an unknown PID
+  -e, --non-loopback   only listeners not bound to loopback (any or a specific IP)
+  -q, --query <str>    search (name, project, path, pid, port); words are AND
+  -j, --json           JSON output
+  -k, --kill           kill processes on <port>
+  -y, --yes            do not ask before -k (required if stdin is not a TTY)
 
 TUI:
   / or click Search      filter as you type

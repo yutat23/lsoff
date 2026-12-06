@@ -356,11 +356,16 @@ func FormatJSON(w io.Writer, entries []Entry) error {
 	enc.SetIndent("", "  ")
 	type row struct {
 		Entry
-		Service string `json:"service,omitempty"`
+		Service   string    `json:"service,omitempty"`
+		BindScope BindScope `json:"bind_scope"`
 	}
 	out := make([]row, len(entries))
 	for i, e := range entries {
-		out[i] = row{Entry: e, Service: ServiceName(e.Proto, e.Port)}
+		out[i] = row{
+			Entry:     e,
+			Service:   ServiceName(e.Proto, e.Port),
+			BindScope: ScopeOf(e.Addr),
+		}
 	}
 	return enc.Encode(out)
 }

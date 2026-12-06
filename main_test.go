@@ -130,6 +130,121 @@ func TestRunPIDWithLookupStillExitsOne(t *testing.T) {
 	}
 }
 
+func TestParseArgsNonLoopback(t *testing.T) {
+	cfg, err := parseArgs([]string{"-e"})
+	if err != nil || !cfg.nonLoopback {
+		t.Fatalf("-e: %+v err=%v", cfg, err)
+	}
+	cfg, err = parseArgs([]string{"--non-loopback"})
+	if err != nil || !cfg.nonLoopback {
+		t.Fatalf("--non-loopback: %+v err=%v", cfg, err)
+	}
+}
+
+func scopeFixture() []listen.Entry {
+	return []listen.Entry{
+		{Proto: listen.TCP, Port: 2222, Addr: "0.0.0.0", PID: 10, Name: "sshd"},
+		{Proto: listen.TCP, Port: 5432, Addr: "192.168.1.10", PID: 20, Name: "postgres"},
+		{Proto: listen.TCP, Port: 8080, Addr: "127.0.0.1", PID: 30, Name: "node"},
+		{Proto: listen.TCP, Port: 8081, Addr: "::1", PID: 31, Name: "vite"},
+		{Proto: listen.TCP, Port: 9000, Addr: "", PID: 40, Name: "mystery"},
+	}
+}
+
+func TestRunNonLoopbackFiltersTable(t *testing.T) {
+	stubEntries(t, scopeFixture())
+	var out, errw bytes.Buffer
+	if err := run([]string{"-e"}, strings.NewReader(""), &out, &errw); err != nil {
+		t.Fatalf("-e: %v", err)
+	}
+	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("want header + 2 rows, got %d lines:\n%s", len(lines), out.String())
+	}
+	if !strings.Contains(out.String(), "sshd") || !strings.Contains(out.String(), "postgres") {
+		t.Fatalf("non-loopback rows missing:\n%s", out.String())
+	}
+	for _, hidden := range []string{"8080", "8081", "9000"} {
+		if strings.Contains(out.String(), hidden) {
+			t.Fatalf("loopback or unknown row %s not filtered:\n%s", hidden, out.String())
+		}
+	}
+}
+
+func TestRunNonLoopbackFiltersJSON(t *testing.T) {
+	stubEntries(t, scopeFixture())
+	var out, errw bytes.Buffer
+	if err := run([]string{"-e", "-j"}, strings.NewReader(""), &out, &errw); err != nil {
+		t.Fatalf("-e -j: %v", err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("%v: %s", err, out.String())
+	}
+	if len(got) != 2 {
+		t.Fatalf("want 2 entries, got %d: %s", len(got), out.String())
+	}
+	if got[0]["port"].(float64) != 2222 || got[0]["bind_scope"] != "any" {
+		t.Fatalf("wrong first entry: %s", out.String())
+	}
+	if got[1]["port"].(float64) != 5432 || got[1]["bind_scope"] != "specific" {
+		t.Fatalf("wrong second entry: %s", out.String())
+	}
+}
+
+// -e is a view filter, so an empty result is an empty view, not an error.
+func TestRunNonLoopbackEmptyExitsZero(t *testing.T) {
+	stubEntries(t, []listen.Entry{{Proto: listen.TCP, Port: 8080, Addr: "127.0.0.1", PID: 30, Name: "node"}})
+
+	var out, errw bytes.Buffer
+	if err := run([]string{"-e"}, strings.NewReader(""), &out, &errw); err != nil {
+		t.Fatalf("-e with only loopback rows should exit 0: %v", err)
+	}
+	if !strings.Contains(out.String(), "PROTO") || strings.Contains(out.String(), "8080") {
+		t.Fatalf("want an empty table:\n%s", out.String())
+	}
+
+	out.Reset()
+	if err := run([]string{"-e", "-j"}, strings.NewReader(""), &out, &errw); err != nil {
+		t.Fatalf("-e -j with only loopback rows should exit 0: %v", err)
+	}
+	if strings.TrimSpace(out.String()) != "[]" {
+		t.Fatalf("want []: %q", out.String())
+	}
+}
+
+// A port or query is a lookup, so no match still exits 1 even with -e.
+func TestRunNonLoopbackWithLookupStillExitsOne(t *testing.T) {
+	stubEntries(t, scopeFixture())
+	for _, args := range [][]string{{"-e", "8080"}, {"-e", "-j", "8080"}, {"-e", "node"}} {
+		var out, errw bytes.Buffer
+		err := run(args, strings.NewReader(""), &out, &errw)
+		var ee *exitError
+		if !errors.As(err, &ee) || ee.code != 1 {
+			t.Fatalf("%v: err=%v, want exit 1", args, err)
+		}
+	}
+}
+
+func TestRunKillNonLoopbackNarrowsTarget(t *testing.T) {
+	stubEntries(t, []listen.Entry{
+		{Proto: listen.TCP, Port: 8080, Addr: "127.0.0.1", PID: 11, Start: 1, Name: "node"},
+		{Proto: listen.TCP, Port: 8080, Addr: "0.0.0.0", PID: 22, Start: 2, Name: "node"},
+	})
+	var killed []int
+	stubKill(t, func(id listen.Ident) error {
+		killed = append(killed, id.PID)
+		return nil
+	})
+	var out, errw bytes.Buffer
+	if err := run([]string{"-k", "-y", "-e", "8080"}, strings.NewReader(""), &out, &errw); err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	if len(killed) != 1 || killed[0] != 22 {
+		t.Fatalf("killed=%v, want [22]", killed)
+	}
+}
+
 func TestParseArgsKill(t *testing.T) {
 	cfg, err := parseArgs([]string{"-k", "-y", "80"})
 	if err != nil {
