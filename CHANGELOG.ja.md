@@ -13,6 +13,7 @@
 - CLI: loopback 以外に bind されたリスナー（`any` と `specific`）だけを表示する `-e` / `--non-loopback` フラグを追加し、JSON の全行に `"bind_scope"`（`any` / `loopback` / `specific` / `unknown`）を含めるようにした。`-p` と同じ表示フィルタのため、結果が空でも終了コードは 0（ポートや検索語が一致しない場合は 1）になり、`-k` の対象も絞り込める。
 - TUI: `e` キーで非 loopback フィルタを切り替えられるようにした（`lsoff -e` で有効な状態から起動でき、タイトルに `non-loopback` を表示する。グループ化前にソケット単位で絞り込む）。非 loopback の行、およびそれを含む折りたたみグループでは `ADDRESS` 列の末尾に赤い `!` を表示する。
 - TUI: `o` キーで選択中の TCP リスナーを既定のブラウザで開けるようにした（`0.0.0.0` は `127.0.0.1`、`::` は `[::1]` として開き、ポート 443 / 8443 は `https`、それ以外は `http` を使用。UDP とリンクローカル IPv6 は拒否する）。macOS では `open`、Linux / Unix では `xdg-open`、Windows では `ShellExecute` を使う。
+- TUI / JSON: プロセスの起動時刻と稼働時間を表示するようにした。TUI の詳細欄に `UP` 行を追加し（稼働時間とローカル時刻での起動時刻、不明な場合や Docker 行では `-`）、JSON 出力に `"start_time"`（UTC の RFC3339、不明時は省略）を含める。Linux では `/proc/stat` の `btime` と `AT_CLKTCK` から算出するため、精度はおおよそ 1 秒程度。
 
 ## [0.1.6] - 2026-11-13
 

@@ -104,6 +104,8 @@ TUI では、loopback 以外に bind された行の `ADDRESS` 列の末尾に�
 
 よく使うサービス名（http, postgres, redis, vite, …）は検索でき、フッターの `SVC` に出ます。3000 番のように名前が一つに決まらないポートは検索エイリアスのみです。echo / chargen などの歴史的ポートは入れていません。JSON には常に `"bind_scope"` が含まれ、表示名があるときは `"service"` も付きます。
 
+TUI の詳細欄には `UP` 行もあり、プロセスの稼働時間とローカル時刻での起動時刻を表示します（不明な場合や Docker 行では `-` になります）。JSON には UTC の RFC3339 形式で `"start_time"` が含まれ、起動時刻が不明な場合（権限不足や Docker 行など）は省略されます。Linux ではシステムのブート時刻（`/proc/stat` の `btime`）から計算するため、精度はおおよそ 1 秒程度です。
+
 `o` を押すと、選択中の TCP リスナーを既定のブラウザで開きます（折りたたまれたグループでは `y` と同じく代表ソケットを開きます）。ワイルドカードアドレスは `localhost` ではなく `0.0.0.0` を `127.0.0.1`、`::` を `[::1]` として開くため、同じポートを IPv4 と IPv6 で別プロセスが使っていても取り違えません。ポート `443` と `8443` だけ `https://`、それ以外は `http://` を使います。UDP リスナーとリンクローカル IPv6 アドレス（`fe80::/10`）は開けません。起動には macOS では `open`、Linux やその他の Unix では `xdg-open`、Windows では `ShellExecute` を使います。SSH 経由やデスクトップ環境がない場合は失敗し、エラーをステータス行に表示します。
 
 `x` のあとに `y` で実行、`n` または `esc` でキャンセルします。kill は一覧時のプロセスと同一かを検証します。Linux は `pidfd_open`（fd が PID 番号ではなくそのプロセスを指す）、macOS は `pbi_start_tvsec` / `usec` を確認してから signal、Windows は開いたハンドルの `CreationTime` です。Unix ではまず SIGTERM、2 秒残っていたら同じプロセスへ SIGKILL です。Windows は `TerminateProcess` です。pid 1 と自身は殺しません。
