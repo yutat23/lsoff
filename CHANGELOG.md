@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TUI: toggle the non-loopback filter with `e` (or start with it enabled via `lsoff -e`), showing `non-loopback` in the title and filtering per socket before grouping. Non-loopback rows—and collapsed groups containing any—display a red `!` at the end of the `ADDRESS` column.
 - TUI: open the selected TCP listener in the default browser with `o` (mapping `0.0.0.0` to `127.0.0.1` and `::` to `[::1]`, using `https` for ports 443 and 8443 and `http` otherwise, and refusing UDP and link-local IPv6). Uses `open` on macOS, `xdg-open` on Linux/Unix, and `ShellExecute` on Windows.
 - TUI / JSON: show process start time and uptime: add an `UP` line to the TUI detail pane (uptime and local start time, or `-` when unknown or for Docker rows) and include `"start_time"` (UTC RFC3339, omitted when unknown) in JSON output. On Linux, the start time is derived from `/proc/stat` `btime` and `AT_CLKTCK` (accurate to about a second).
+- CLI: accept comma-separated ports and inclusive port ranges on the command line (such as `lsoff 3000-3010`, `lsoff 3000,5173,8080`, and `lsoff -k 3000-3010`), returning exit 0 on any match, 1 on no match, and 2 on a malformed list; text with letters stays a search query (`-q` searches literal text like `3000-3010`). With `-k`, report other listeners held by each target process outside the matched rows, report skipped no-PID rows alongside killable targets, and refuse PIDs whose rows carry conflicting process identities.
 
 ## [0.1.6] - 2026-11-13
 

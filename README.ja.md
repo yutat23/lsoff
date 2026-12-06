@@ -47,17 +47,20 @@ macOS では libproc を使うため CGO が必要です（通常の `go build` 
 ## 使い方
 
 ```bash
-lsoff                 # TUI（stdout が TTY でないときは表を出す）
-lsoff 8080            # ポート 8080 を掴んでいるプロセスを表示
-lsoff nginx           # 名前・パス・PID・cmdline・プロジェクト・サービス名などで検索
-lsoff -q "node 8080"  # 空白区切りは AND
-lsoff -t              # TCP だけ（TUI）
-lsoff -p              # PID が不明な行を隠す
-lsoff -e              # loopback 以外に bind された行だけ表示
-lsoff -u 53           # UDP の 53 番
-lsoff --json nginx    # 検索結果を JSON で
-lsoff -k 8080         # そのポートのプロセスを終了（確認あり）
-lsoff -k -y 8080      # 確認なし（パイプ経由では必須）
+lsoff                    # TUI（stdout が TTY でないときは表を出す）
+lsoff 8080               # ポート 8080 を掴んでいるプロセスを表示
+lsoff 3000-3010          # ポート範囲（両端を含む）のプロセスを表示
+lsoff 3000,5173,8080     # 複数ポートのプロセスを表示
+lsoff nginx              # 名前・パス・PID・cmdline・プロジェクト・サービス名などで検索
+lsoff -q "node 8080"     # 空白区切りは AND
+lsoff -t                 # TCP だけ（TUI）
+lsoff -p                 # PID が不明な行を隠す
+lsoff -e                 # loopback 以外に bind された行だけ表示
+lsoff -u 53              # UDP の 53 番
+lsoff --json nginx       # 検索結果を JSON で
+lsoff -k 8080            # そのポートのプロセスを終了（確認あり）
+lsoff -k 3000-3010       # ポート範囲のプロセスを終了（確認あり）
+lsoff -k -y 8080         # 確認なし（パイプ経由では必須）
 lsoff -h
 lsoff -v
 ```
@@ -68,6 +71,8 @@ lsoff -v
 PROTO  PORT  ADDRESS      PID    PROJECT  PROCESS  PATH                 CMD                   CWD
 tcp    8080  127.0.0.1    41233  lsoff    node     /usr/local/bin/node  /usr/local/bin/node   ~/mywork/lsoff
 ```
+
+ポート引数には単一ポートのほか、カンマ区切りのリストや両端を含む範囲（`3000-3010`、`3000,5173,8080`。各ポートは 0〜65535）を指定できます。英字を含む引数はこれまでどおり検索語として扱います。`3000-3010` のような文字列そのものを検索したい場合は `-q`（例: `lsoff -q 3000-3010`）を使ってください。終了コードは 1 件以上一致すれば 0（一致した行だけを表示）、一致しなければ 1、ポート指定の書式が不正なら 2 です。`-k` では、対象プロセスが指定外のポートでも待ち受けている場合の通知、終了できるプロセスに混ざった PID 不明行（Docker コンテナや所有者不明）をスキップする通知、同一 PID の行でプロセス識別子が食い違う場合の拒否通知（その PID は終了せず終了コード 1）を終了前に stderr へ出します。
 
 ### TUI
 
@@ -110,7 +115,7 @@ TUI の詳細欄には `UP` 行もあり、プロセスの稼働時間とロー�
 
 `x` のあとに `y` で実行、`n` または `esc` でキャンセルします。kill は一覧時のプロセスと同一かを検証します。Linux は `pidfd_open`（fd が PID 番号ではなくそのプロセスを指す）、macOS は `pbi_start_tvsec` / `usec` を確認してから signal、Windows は開いたハンドルの `CreationTime` です。Unix ではまず SIGTERM、2 秒残っていたら同じプロセスへ SIGKILL です。Windows は `TerminateProcess` です。pid 1 と自身は殺しません。
 
-CLI の `-k` も同じです。同じ PID が IPv4/IPv6 で二重に出ていても一度だけ終了します。パイプから呼ぶときは誤爆防止のため `-y` が必要です。
+CLI の `-k` も同じです。同じ PID が複数ポートや IPv4/IPv6 で重複していても一度だけ終了します。パイプから呼ぶときは誤爆防止のため `-y` が必要です。
 
 ## 制限
 

@@ -49,17 +49,20 @@ macOS uses libproc, so CGO is required (enabled by a normal `go build`).
 ## Usage
 
 ```bash
-lsoff                 # TUI (prints a table if stdout is not a TTY)
-lsoff 8080            # show processes holding port 8080
-lsoff nginx           # search by name, path, PID, cmdline, project, service…
-lsoff -q "node 8080"  # space-separated words are AND
-lsoff -t              # TCP only (TUI)
-lsoff -p              # hide rows with an unknown PID
-lsoff -e              # only listeners not bound to loopback
-lsoff -u 53           # UDP port 53
-lsoff --json nginx    # search results as JSON
-lsoff -k 8080         # kill those processes (with confirmation)
-lsoff -k -y 8080      # skip confirmation (required when piped)
+lsoff                    # TUI (prints a table if stdout is not a TTY)
+lsoff 8080               # show processes holding port 8080
+lsoff 3000-3010          # show processes in an inclusive port range
+lsoff 3000,5173,8080     # show processes on several ports
+lsoff nginx              # search by name, path, PID, cmdline, project, service…
+lsoff -q "node 8080"     # space-separated words are AND
+lsoff -t                 # TCP only (TUI)
+lsoff -p                 # hide rows with an unknown PID
+lsoff -e                 # only listeners not bound to loopback
+lsoff -u 53              # UDP port 53
+lsoff --json nginx       # search results as JSON
+lsoff -k 8080            # kill those processes (with confirmation)
+lsoff -k 3000-3010       # kill processes across a port range (with confirmation)
+lsoff -k -y 8080         # skip confirmation (required when piped)
 lsoff -h
 lsoff -v
 ```
@@ -70,6 +73,8 @@ Example output for a port query:
 PROTO  PORT  ADDRESS      PID    PROJECT  PROCESS  PATH                 CMD                   CWD
 tcp    8080  127.0.0.1    41233  lsoff    node     /usr/local/bin/node  /usr/local/bin/node   ~/mywork/lsoff
 ```
+
+Port arguments accept a single port, a comma-separated list, or inclusive ranges (`3000-3010`, `3000,5173,8080`, `0-65535`). Any argument containing letters is still treated as a search query; use `-q` to search for literal text that looks like a port range (such as `lsoff -q 3000-3010`). Lookups exit 0 if at least one listener matched (printing only the matches), 1 if nothing matched, and 2 if a port or port list is malformed. With `-k`, lsoff prints notices before killing when a target process also listens on other ports outside the matched rows, when matched rows with no PID (Docker containers or unknown owners) are skipped alongside killable processes, or when rows for the same PID carry conflicting process identities (refusing to kill that PID and exiting 1).
 
 ### TUI
 
@@ -112,7 +117,7 @@ Pressing `o` opens the selected TCP listener in the default browser (for a colla
 
 After `x`, press `y` to confirm, or `n` / `esc` to cancel. Kill verifies that the process is still the same one that was listed: Linux uses `pidfd_open` (the fd refers to that process, not the PID number), macOS checks `pbi_start_tvsec`/`usec` then signals, and Windows checks `CreationTime` on an open process handle. On Unix it sends SIGTERM first, then SIGKILL if that same process is still alive after 2 seconds. On Windows it uses `TerminateProcess`. pid 1 and the lsoff process itself are never killed.
 
-CLI `-k` follows the same rules. If the same PID appears twice (IPv4 and IPv6), it is killed only once. When stdin is not a TTY, `-y` is required so a pipe cannot kill by accident.
+CLI `-k` follows the same rules. If the same PID appears more than once (across ports or IPv4 and IPv6), it is killed only once. When stdin is not a TTY, `-y` is required so a pipe cannot kill by accident.
 
 ## Limitations
 
