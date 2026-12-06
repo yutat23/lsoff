@@ -814,6 +814,10 @@ func TestActionErrorSurvivesReload(t *testing.T) {
 			next, _ := mm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
 			return next
 		}, "copy: no clipboard utility"},
+		{"open", func(mm tea.Model) tea.Model {
+			next, _ := mm.Update(openedMsg{url: "http://127.0.0.1:8000/", err: fmt.Errorf("xdg-open not found")})
+			return next
+		}, "open http://127.0.0.1:8000/: xdg-open not found"},
 	}
 	for _, c := range cases {
 		var mm tea.Model = newModel(false, false, false, false, "")
@@ -1729,5 +1733,200 @@ func TestFormatRowScopeMarker(t *testing.T) {
 				t.Fatalf("width %d:\ngot:  %q\nwant: %q", w, line, want)
 			}
 		}
+	}
+}
+
+// stubOpen replaces openURL for the test and records every URL it is asked to
+// open, so no real browser is ever launched.
+func stubOpen(t *testing.T, err error) *[]string {
+	t.Helper()
+	var got []string
+	prev := openURL
+	openURL = func(u string) error {
+		got = append(got, u)
+		return err
+	}
+	t.Cleanup(func() { openURL = prev })
+	return &got
+}
+
+func TestOpenInBrowser(t *testing.T) {
+	opened := stubOpen(t, nil)
+	m := newModel(false, false, false, false, "")
+	m.width = 100
+	m.height = 24
+	m.loading = false
+	m.all = []listen.Entry{
+		{Proto: listen.TCP, Port: 3000, Addr: "0.0.0.0", PID: 100, Start: 1, Name: "node"},
+	}
+	m.applyFilter()
+
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
+	got := next.(model)
+	const wantURL = "http://127.0.0.1:3000/"
+	if got.err != nil || got.status != "opening "+wantURL {
+		t.Fatalf("after o: err=%v status=%q", got.err, got.status)
+	}
+	if cmd == nil {
+		t.Fatal("o should return an open command")
+	}
+	raw := cmd()
+	msg, ok := raw.(openedMsg)
+	if !ok {
+		t.Fatalf("open command returned %T", raw)
+	}
+	if msg.url != wantURL || msg.err != nil {
+		t.Fatalf("openedMsg=%+v", msg)
+	}
+	if len(*opened) != 1 || (*opened)[0] != wantURL {
+		t.Fatalf("opened %+v, want [%q]", *opened, wantURL)
+	}
+
+	// Success keeps "opening ..." and does not overwrite a newer status.
+	next, _ = got.Update(msg)
+	got = next.(model)
+	if got.err != nil || got.status != "opening "+wantURL {
+		t.Fatalf("after openedMsg success: err=%v status=%q", got.err, got.status)
+	}
+	got.setStatus("sort name")
+	next, _ = got.Update(msg)
+	got = next.(model)
+	if got.status != "sort name" {
+		t.Fatalf("openedMsg success overwrote newer status: %q", got.status)
+	}
+}
+
+func TestOpenInBrowserErrorsAndEmpty(t *testing.T) {
+	opened := stubOpen(t, nil)
+
+	// UDP row fails synchronously without calling the opener.
+	m := newModel(false, false, false, false, "")
+	m.width = 100
+	m.height = 24
+	m.loading = false
+	m.all = []listen.Entry{
+		{Proto: listen.UDP, Port: 53, Addr: "0.0.0.0", PID: 100, Start: 1, Name: "named"},
+	}
+	m.applyFilter()
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
+	got := next.(model)
+	if cmd != nil {
+		t.Fatal("o on UDP should not return a command")
+	}
+	if got.status != "" || got.err == nil || !strings.Contains(got.err.Error(), "udp") {
+		t.Fatalf("o on UDP: status=%q err=%v", got.status, got.err)
+	}
+	if len(*opened) != 0 {
+		t.Fatalf("o on UDP called openURL: %+v", *opened)
+	}
+
+	// An opener failure delivered via openedMsg is shown in the view.
+	next, _ = got.Update(openedMsg{url: "http://127.0.0.1:3000/", err: fmt.Errorf("xdg-open not found")})
+	got = next.(model)
+	wantErr := "open http://127.0.0.1:3000/: xdg-open not found"
+	if got.status != "" || got.err == nil || got.err.Error() != wantErr {
+		t.Fatalf("openedMsg err: status=%q err=%v", got.status, got.err)
+	}
+	if view := listen.SanitizeDisplay(got.View()); !strings.Contains(view, wantErr) {
+		t.Fatalf("openedMsg error missing from view: %q", view)
+	}
+
+	// No rows selected sets "nothing selected".
+	empty := newModel(false, false, false, false, "")
+	empty.width = 100
+	empty.height = 24
+	empty.loading = false
+	next, cmd = empty.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
+	got = next.(model)
+	if cmd != nil || got.err != nil || got.status != "nothing selected" {
+		t.Fatalf("o with no rows: cmd=%v err=%v status=%q", cmd != nil, got.err, got.status)
+	}
+	if len(*opened) != 0 {
+		t.Fatalf("o with no rows called openURL: %+v", *opened)
+	}
+}
+
+func TestOpenInBrowserIgnoredWhileSearchingAndConfirming(t *testing.T) {
+	opened := stubOpen(t, nil)
+	m := newModel(false, false, false, false, "")
+	m.width = 100
+	m.height = 24
+	m.loading = false
+	m.all = []listen.Entry{
+		{Proto: listen.TCP, Port: 3000, Addr: "0.0.0.0", PID: 100, Start: 1, Name: "node"},
+	}
+	m.applyFilter()
+
+	// While searching, o types into the search box instead.
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	got := next.(model)
+	next, _ = got.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
+	got = next.(model)
+	if !got.filtering || got.filter.Value() != "o" {
+		t.Fatalf("o while searching: filtering=%v value=%q", got.filtering, got.filter.Value())
+	}
+	if len(*opened) != 0 {
+		t.Fatalf("o while searching called openURL: %+v", *opened)
+	}
+	next, _ = got.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	got = next.(model)
+
+	// In the kill confirmation dialog, o does nothing.
+	next, _ = got.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")})
+	got = next.(model)
+	if !got.confirm {
+		t.Fatal("precondition: expected kill confirmation")
+	}
+	next, cmd := got.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
+	got = next.(model)
+	if cmd != nil || !got.confirm || len(*opened) != 0 {
+		t.Fatalf("o during confirm: cmd=%v confirm=%v opened=%+v", cmd != nil, got.confirm, *opened)
+	}
+}
+
+// TestOpenInBrowserReloadDoesNotRetargetURL: the URL is captured when o is
+// pressed, so a reload landing before the opener finishes cannot change which
+// URL is opened.
+func TestOpenInBrowserReloadDoesNotRetargetURL(t *testing.T) {
+	opened := stubOpen(t, nil)
+	m := newModel(false, false, false, false, "")
+	m.width = 100
+	m.height = 24
+	m.loading = false
+	m.all = []listen.Entry{
+		{Proto: listen.TCP, Port: 3000, Addr: "0.0.0.0", PID: 100, Start: 1, Name: "alpha"},
+		{Proto: listen.TCP, Port: 8080, Addr: "127.0.0.1", PID: 101, Start: 2, Name: "bravo"},
+	}
+	m.applyFilter()
+	m.cursor = 0
+
+	// A reload is in flight when o is pressed on port 3000.
+	m, _ = m.beginLoad()
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
+	m = next.(model)
+	if cmd == nil {
+		t.Fatal("o should return an open command")
+	}
+
+	// The reload lands without port 3000, moving the cursor onto port 8080.
+	next, _ = m.Update(loadedMsg{gen: m.loadGen, entries: []listen.Entry{m.all[1]}})
+	m = next.(model)
+	if e, ok := m.selected(); !ok || e.Port != 8080 {
+		t.Fatalf("precondition: cursor should now be on port 8080, got %+v ok=%v", e, ok)
+	}
+
+	raw := cmd()
+	msg, ok := raw.(openedMsg)
+	if !ok {
+		t.Fatalf("open command returned %T", raw)
+	}
+	const wantURL = "http://127.0.0.1:3000/"
+	if len(*opened) != 1 || (*opened)[0] != wantURL || msg.url != wantURL {
+		t.Fatalf("opened=%+v msg=%+v, want %q", *opened, msg, wantURL)
+	}
+	next, _ = m.Update(msg)
+	m = next.(model)
+	if m.err != nil || m.status != "opening "+wantURL {
+		t.Fatalf("after openedMsg: err=%v status=%q", m.err, m.status)
 	}
 }

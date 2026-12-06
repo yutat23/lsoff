@@ -339,6 +339,7 @@ TUI:
   4 / 6                  IPv4 / IPv6 only (same key again shows both)
   e                      only listeners not bound to loopback (! marks them)
   y                      copy addr:port
+  o                      open http(s)://addr:port in a browser (TCP)
   a                      auto-refresh every 2s
   s / S                  sort / reverse
   enter / space          expand or collapse a group

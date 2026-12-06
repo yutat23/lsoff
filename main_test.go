@@ -381,7 +381,7 @@ func TestUsageListsTUIKeys(t *testing.T) {
 	for _, k := range keys {
 		keySet[strings.TrimSpace(k)] = true
 	}
-	for _, want := range []string{"p", "e"} {
+	for _, want := range []string{"p", "e", "o"} {
 		if !keySet[want] {
 			t.Fatalf("usage TUI: section does not list %q:\n%s", want, section)
 		}

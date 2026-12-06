@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/yutat23/lsoff/internal/browser"
 	"github.com/yutat23/lsoff/internal/listen"
 )
 
@@ -70,6 +71,11 @@ type killedMsg struct {
 	err error
 }
 
+type openedMsg struct {
+	url string
+	err error
+}
+
 // tickMsg carries the generation of the auto-refresh chain that scheduled it.
 // Toggling auto-refresh bumps model.autoGen, so ticks from a chain armed by an
 // earlier toggle are recognised as stale and dropped instead of re-arming a
@@ -112,7 +118,7 @@ type model struct {
 	sortDesc    bool
 	expanded    map[groupKey]bool
 
-	// err is the failure of the last user action (a kill or a copy) and
+	// err is the failure of the last user action (a kill, copy, or open) and
 	// loadErr that of the last load. They are kept apart so a successful
 	// reload can clear its own earlier failure without erasing an action
 	// error the user has not read yet; that one stays until the next action
@@ -191,7 +197,7 @@ func (m model) beginLoad() (model, tea.Cmd) {
 
 // setStatus reports the outcome of a user action. The new feedback replaces
 // an earlier action error: View shows an error in preference to the status,
-// so a stale kill or copy failure would otherwise hide it. Reloads never call
+// so a stale kill, copy, or open failure would otherwise hide it. Reloads never call
 // this, which is what lets an action error survive auto-refresh.
 func (m *model) setStatus(s string) {
 	m.err = nil
@@ -213,9 +219,19 @@ var killOne = listen.Kill
 // real clipboard.
 var writeClipboard = clipboard.WriteAll
 
+// openURL opens a URL in the default browser for o. Tests replace it so they
+// never launch a real browser.
+var openURL = browser.Open
+
 func killCmd(id listen.Ident) tea.Cmd {
 	return func() tea.Msg {
 		return killedMsg{pid: id.PID, err: killOne(id)}
+	}
+}
+
+func openCmd(u string) tea.Cmd {
+	return func() tea.Msg {
+		return openedMsg{url: u, err: openURL(u)}
 	}
 }
 
@@ -253,6 +269,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.setStatus(fmt.Sprintf("killed pid %d", msg.pid))
 		return m.beginLoad()
+
+	case openedMsg:
+		if msg.err != nil {
+			m.status = ""
+			m.err = fmt.Errorf("open %s: %w", msg.url, msg.err)
+		}
+		return m, nil
 
 	case tickMsg:
 		// A tick from a chain armed before the last auto-refresh toggle is
@@ -513,6 +536,20 @@ func (m model) updateTable(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.setStatus("copied " + ep)
 		return m, nil
+	case "o":
+		e, ok := m.selected()
+		if !ok {
+			m.setStatus("nothing selected")
+			return m, nil
+		}
+		u, err := listen.BrowserURL(e)
+		if err != nil {
+			m.status = ""
+			m.err = fmt.Errorf("open: %w", err)
+			return m, nil
+		}
+		m.setStatus("opening " + u)
+		return m, openCmd(u)
 	case "x":
 		e, ok := m.selected()
 		if !ok {
