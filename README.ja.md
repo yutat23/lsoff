@@ -53,6 +53,7 @@ lsoff nginx           # 名前・パス・PID・cmdline・プロジェクト・�
 lsoff -q "node 8080"  # 空白区切りは AND
 lsoff -t              # TCP だけ（TUI）
 lsoff -p              # PID が不明な行を隠す
+lsoff -e              # loopback 以外に bind された行だけ表示
 lsoff -u 53           # UDP の 53 番
 lsoff --json nginx    # 検索結果を JSON で
 lsoff -k 8080         # そのポートのプロセスを終了（確認あり）
@@ -82,6 +83,7 @@ tcp    8080  127.0.0.1    41233  lsoff    node     /usr/local/bin/node  /usr/loc
 | `p` | PID が不明な行を隠す（切り替え） |
 | `4` | IPv4 の行だけ表示（もう一度で解除） |
 | `6` | IPv6 の行だけ表示（もう一度で解除） |
+| `e` | loopback 以外に bind された行だけ表示（切り替え、`!` が目印） |
 | `y` | 選択中の `addr:port` をコピー |
 | `a` | 2 秒ごとの自動更新（切り替え） |
 | `enter` / `space` / `▸` をクリック | グループ内のソケットを展開・折りたたみ |
@@ -97,7 +99,9 @@ TUI では `tcp` を緑、`udp` をアンバーで色分けします。選択中
 
 `4` と `6` のフィルターはどちらか一方を選べます。もう一方のキーで切り替わり、同じキーをもう一度押すと両方の表示に戻ります。
 
-よく使うサービス名（http, postgres, redis, vite, …）は検索でき、フッターの `SVC` に出ます。3000 番のように名前が一つに決まらないポートは検索エイリアスのみです。echo / chargen などの歴史的ポートは入れていません。JSON は表示名があるとき `"service"` を付けます。
+TUI では、loopback 以外に bind された行の `ADDRESS` 列の末尾に赤い `!` を表示します。折りたたまれたグループでは、含まれるソケットのいずれかが非 loopback なら `!` が付きます。`e`（または `lsoff -e`）はグループ化前にソケット単位で絞り込み、非 loopback の行（`any` と `specific`）だけを表示します。各行の `bind_scope` は 4 種類です：`any`（`0.0.0.0` / `::`）、`loopback`（`127.0.0.0/8`、`::1`、IPv4 射影 loopback）、`specific`（LAN やリンクローカルなど、その他の単一 IP）、`unknown`（IP ではないアドレス）。これはあくまで bind 先のアドレスであり、実際に到達可能かどうかではありません。ホストのファイアウォールが通信を遮断していることもあり、`::` が IPv4 も受け付けるかどうかは OS によって異なります。
+
+よく使うサービス名（http, postgres, redis, vite, …）は検索でき、フッターの `SVC` に出ます。3000 番のように名前が一つに決まらないポートは検索エイリアスのみです。echo / chargen などの歴史的ポートは入れていません。JSON には常に `"bind_scope"` が含まれ、表示名があるときは `"service"` も付きます。
 
 `x` のあとに `y` で実行、`n` または `esc` でキャンセルします。kill は一覧時のプロセスと同一かを検証します。Linux は `pidfd_open`（fd が PID 番号ではなくそのプロセスを指す）、macOS は `pbi_start_tvsec` / `usec` を確認してから signal、Windows は開いたハンドルの `CreationTime` です。Unix ではまず SIGTERM、2 秒残っていたら同じプロセスへ SIGKILL です。Windows は `TerminateProcess` です。pid 1 と自身は殺しません。
 
@@ -123,7 +127,7 @@ CLI の `-k` も同じです。同じ PID が IPv4/IPv6 で二重に出ていて
 
 Docker の公開ポートにも対応しています。Unix ソケット経由でローカルの Docker Engine API から公開ポート情報を取得し、OS から取得した一覧に追加します。`DOCKER_HOST` が `unix://` のソケットを指している場合は、そのソケットだけを使います。それ以外の場合は `/var/run/docker.sock`、`$XDG_RUNTIME_DIR/docker.sock`（rootless Docker）、`~/.docker/run/docker.sock`（Docker Desktop）の順に試し、最初に応答したものを使います。`DOCKER_HOST` がそれ以外の値（`tcp://`、`ssh://`、`npipe://` など）の場合は、リモートの Engine の公開ポートはこのホストのリスナーではないため、Docker の情報は取得しません。Colima、OrbStack、Rancher Desktop、Podman などのランタイムは、`DOCKER_HOST` にその `unix://` ソケットを指定すれば使えます。実行ユーザーには、ソケットへのアクセス権が必要です。Docker がない場合や、使えるソケットがない場合、API が失敗した場合も、通常のプロセス一覧は表示します。公開ポート情報は、コンテナがホスト側のソケットを所有していることを示すものではありません。
 
-Docker の行は `PROCESS` に `docker:grafana` のようなコンテナ名を表示し、TUI の詳細欄にはコンテナ側のポートとプロトコル、コンテナ ID を表示します。PID を持たないため、`p` / `-p` で非表示になり、`x` / `-k` でコンテナを停止することはできません。
+Docker の行は `PROCESS` に `docker:grafana` のようなコンテナ名を表示し、TUI の詳細欄にはコンテナ側のポートとプロトコル、コンテナ ID を表示します。PID を持たないため、`p` / `-p` で非表示になり、`x` / `-k` でコンテナを停止することはできません。Docker の行も公開先のホスト IP で `bind_scope` を判定します（既定では全インターフェース公開です）。Linux では Docker が独自の iptables / nftables ルールで公開ポートを転送するため、`ufw` のルールではフィルタされず、Docker 行の `any` は実際にネットワークから到達できることが多いです（[Docker のパケットフィルタとファイアウォール](https://docs.docker.com/engine/network/packet-filtering-firewalls/) を参照）。
 
 UDP に LISTEN 状態はないため、リモート未接続でポートに bind されているソケットを表示します。
 

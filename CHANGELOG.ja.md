@@ -8,6 +8,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- CLI: loopback 以外に bind されたリスナー（`any` と `specific`）だけを表示する `-e` / `--non-loopback` フラグを追加し、JSON の全行に `"bind_scope"`（`any` / `loopback` / `specific` / `unknown`）を含めるようにした。`-p` と同じ表示フィルタのため、結果が空でも終了コードは 0（ポートや検索語が一致しない場合は 1）になり、`-k` の対象も絞り込める。
+- TUI: `e` キーで非 loopback フィルタを切り替えられるようにした（`lsoff -e` で有効な状態から起動でき、タイトルに `non-loopback` を表示する。グループ化前にソケット単位で絞り込む）。非 loopback の行、およびそれを含む折りたたみグループでは `ADDRESS` 列の末尾に赤い `!` を表示する。
+
 ## [0.1.6] - 2026-11-13
 
 ### Changed

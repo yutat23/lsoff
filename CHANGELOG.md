@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CLI: add `-e` / `--non-loopback` to show only non-loopback listeners (`any` and `specific`), and include `"bind_scope"` (`any`, `loopback`, `specific`, or `unknown`) on every JSON row. Like `-p`, `-e` is a view filter (an empty result exits 0, while an unmatched port or query still exits 1) and also narrows `-k`.
+- TUI: toggle the non-loopback filter with `e` (or start with it enabled via `lsoff -e`), showing `non-loopback` in the title and filtering per socket before grouping. Non-loopback rows—and collapsed groups containing any—display a red `!` at the end of the `ADDRESS` column.
+
 ## [0.1.6] - 2026-11-13
 
 ### Changed

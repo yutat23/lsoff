@@ -55,6 +55,7 @@ lsoff nginx           # search by name, path, PID, cmdline, project, service…
 lsoff -q "node 8080"  # space-separated words are AND
 lsoff -t              # TCP only (TUI)
 lsoff -p              # hide rows with an unknown PID
+lsoff -e              # only listeners not bound to loopback
 lsoff -u 53           # UDP port 53
 lsoff --json nginx    # search results as JSON
 lsoff -k 8080         # kill those processes (with confirmation)
@@ -84,6 +85,7 @@ tcp    8080  127.0.0.1    41233  lsoff    node     /usr/local/bin/node  /usr/loc
 | `p` | Hide rows with an unknown PID (toggle) |
 | `4` | Show IPv4 rows only (press again to clear) |
 | `6` | Show IPv6 rows only (press again to clear) |
+| `e` | Show non-loopback listeners only (toggle; `!` marks them) |
 | `y` | Copy the selected `addr:port` |
 | `a` | Auto-refresh every 2 seconds (toggle) |
 | `enter` / `space` / click `▸` | Expand or collapse sockets within a group |
@@ -99,7 +101,9 @@ Multiple bindings for the same logical process or Docker container endpoint (sam
 
 The `4` and `6` filters are mutually exclusive. Press the other key to switch families, or press the same key again to show both.
 
-Known service names (http, postgres, redis, vite, …) are searchable and shown on the `SVC` footer line. Ambiguous ports such as 3000 are aliases-only and have no single display name. Historic ports (echo, chargen) are not included. JSON may include `"service"` when a display name exists.
+In the TUI, rows bound to a non-loopback address show a red `!` at the end of the `ADDRESS` column; a collapsed group shows `!` if any of its sockets is non-loopback. Pressing `e` (or starting with `lsoff -e`) filters per socket before grouping to show only non-loopback rows (`any` or `specific`). Every row is classified into one of four `bind_scope` values: `any` (`0.0.0.0` / `::`), `loopback` (`127.0.0.0/8`, `::1`, or IPv4-mapped loopback), `specific` (any other single IP, such as a LAN or link-local address), or `unknown` (address is not an IP). This reflects the *bound address*, not network reachability: a host firewall may still block connections, and `::` may or may not also accept IPv4 depending on the OS.
+
+Known service names (http, postgres, redis, vite, …) are searchable and shown on the `SVC` footer line. Ambiguous ports such as 3000 are aliases-only and have no single display name. Historic ports (echo, chargen) are not included. JSON always includes `"bind_scope"` and may include `"service"` when a display name exists.
 
 After `x`, press `y` to confirm, or `n` / `esc` to cancel. Kill verifies that the process is still the same one that was listed: Linux uses `pidfd_open` (the fd refers to that process, not the PID number), macOS checks `pbi_start_tvsec`/`usec` then signals, and Windows checks `CreationTime` on an open process handle. On Unix it sends SIGTERM first, then SIGKILL if that same process is still alive after 2 seconds. On Windows it uses `TerminateProcess`. pid 1 and the lsoff process itself are never killed.
 
@@ -137,7 +141,7 @@ OrbStack, Rancher Desktop, Podman) work by pointing `DOCKER_HOST` at their
 If Docker is absent, no socket is available, or access/API calls fail,
 normal host-process discovery continues unchanged.
 
-Docker rows show a container name such as `docker:grafana` in `PROCESS`. The TUI details show the container-side port and protocol, and the container ID. These rows have no PID, so `p` / `-p` hides them, and `x` / `-k` cannot stop containers.
+Docker rows show a container name such as `docker:grafana` in `PROCESS`. The TUI details show the container-side port and protocol, and the container ID. These rows have no PID, so `p` / `-p` hides them, and `x` / `-k` cannot stop containers. Docker rows are classified by their published host IP (all interfaces by default). On Linux, Docker forwards published ports with its own iptables/nftables rules that bypass `ufw` rules, so `any` on a Docker row is usually reachable from the network (see [Docker packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)).
 
 UDP has no LISTEN state, so sockets bound to a port with no remote peer are shown.
 
