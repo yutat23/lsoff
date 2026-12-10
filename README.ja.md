@@ -6,6 +6,8 @@ Windows / Linux / macOS で LISTEN 中の TCP/UDP ポートを一覧する CLI /
 
 `lsof` のポート版、というより「今誰がこのポートを掴んでいるか」をすぐ見つけて、必要ならプロセスを終了するための小さなツールです。
 
+[The Terminal Index](https://cli.masoko.net/tools/lsoff/) に掲載されています。
+
 ## インストール
 
 バイナリは [GitHub Releases](https://github.com/yutat23/lsoff/releases) に付いています（`lsoff-darwin-arm64`、`lsoff-linux-amd64`、`lsoff-windows-amd64.exe` など）。
