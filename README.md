@@ -8,6 +8,8 @@ CLI / TUI that lists listening TCP/UDP ports on Windows, Linux, and macOS.
 
 Think of it as a port-focused `lsof`: quickly see who is holding a port, then kill the process if you need to.
 
+Listed on [The Terminal Index](https://cli.masoko.net/tools/lsoff/).
+
 ## Install
 
 Binaries are attached to [GitHub Releases](https://github.com/yutat23/lsoff/releases) (`lsoff-darwin-arm64`, `lsoff-linux-amd64`, `lsoff-windows-amd64.exe`, …).
