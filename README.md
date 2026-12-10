@@ -2,13 +2,13 @@
 
 [English](README.md) | [日本語](README.ja.md)
 
+[![lsoff on The Terminal Index](https://cli.masoko.net/badge/lsoff.svg)](https://cli.masoko.net/tools/lsoff/)
+
 <img width="899" height="477" alt="image" src="https://github.com/user-attachments/assets/6cb1ff20-f44d-4759-b0e1-0d34ac629153" />
 
 CLI / TUI that lists listening TCP/UDP ports on Windows, Linux, and macOS.
 
 Think of it as a port-focused `lsof`: quickly see who is holding a port, then kill the process if you need to.
-
-Listed on [The Terminal Index](https://cli.masoko.net/tools/lsoff/).
 
 ## Install
 

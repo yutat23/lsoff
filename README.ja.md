@@ -2,11 +2,11 @@
 
 [English](README.md) | [日本語](README.ja.md)
 
+[![lsoff on The Terminal Index](https://cli.masoko.net/badge/lsoff.svg)](https://cli.masoko.net/tools/lsoff/)
+
 Windows / Linux / macOS で LISTEN 中の TCP/UDP ポートを一覧する CLI / TUI。
 
 `lsof` のポート版、というより「今誰がこのポートを掴んでいるか」をすぐ見つけて、必要ならプロセスを終了するための小さなツールです。
-
-[The Terminal Index](https://cli.masoko.net/tools/lsoff/) に掲載されています。
 
 ## インストール
 
