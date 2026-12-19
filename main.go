@@ -21,7 +21,7 @@ var version = "0.1.6"
 var listAll = listen.List
 
 // killOne terminates one process. Tests replace it so no real process dies.
-var killOne = listen.Kill
+var killOne = listen.KillListener
 
 type config struct {
 	tcp         bool
@@ -74,7 +74,7 @@ func run(args []string, in io.Reader, out, errw io.Writer) error {
 
 	useTUI := len(cfg.ports) == 0 && !cfg.json && !cfg.kill && isTTY(out)
 	if useTUI {
-		return tui.Run(cfg.tcp, cfg.udp, cfg.pid, cfg.nonLoopback, cfg.query)
+		return tui.Run(tui.Options{TCP: cfg.tcp, UDP: cfg.udp, OnlyPID: cfg.pid, NonLoopback: cfg.nonLoopback, Query: cfg.query})
 	}
 	allEntries, err := listAll()
 	if err != nil {
@@ -116,12 +116,24 @@ func runKill(cfg config, entries, all []listen.Entry, in io.Reader, out, errw io
 	if err := listen.FormatTable(out, entries); err != nil {
 		return err
 	}
-	ids, conflicts := listen.KillTargets(entries)
+	targets, conflicts := listen.KillTargets(entries)
 	for _, pid := range conflicts {
 		fmt.Fprintf(errw, "pid %d: process identity differs between rows (pid reused?); not killing\n", pid)
 	}
+	failed := len(conflicts) > 0
+	eligible := targets[:0]
+	var ids []listen.Ident
+	for _, target := range targets {
+		if err := listen.KillRestriction(target, all); err != nil {
+			fmt.Fprintf(errw, "pid %d: %v\n", target.PID, err)
+			failed = true
+			continue
+		}
+		eligible = append(eligible, target)
+		ids = append(ids, target.Ident())
+	}
 	if len(ids) == 0 {
-		if len(conflicts) > 0 {
+		if failed {
 			return &exitError{code: 1}
 		}
 		return &exitError{code: 1, msg: noPIDsToKill(entries)}
@@ -154,9 +166,9 @@ func runKill(cfg config, entries, all []listen.Entry, in io.Reader, out, errw io
 			return &exitError{code: 1}
 		}
 	}
-	failed := len(conflicts) > 0
-	for _, id := range ids {
-		if err := killOne(id); err != nil {
+	for _, target := range eligible {
+		id := target.Ident()
+		if err := killOne(target); err != nil {
 			fmt.Fprintf(errw, "pid %d: %v\n", id.PID, err)
 			failed = true
 			continue
@@ -180,19 +192,22 @@ type protoPort struct {
 // its sockets regardless of view or port filters.
 func printOtherListeners(errw io.Writer, ids []listen.Ident, matched, all []listen.Entry) {
 	for _, id := range ids {
-		seenMatched := make(map[protoPort]struct{})
+		seenMatched := make(map[string]bool)
+		matchedPorts := make(map[protoPort]bool)
 		name := ""
 		for _, e := range matched {
 			if !sameProcess(id, e) {
 				continue
 			}
-			seenMatched[protoPort{proto: e.Proto, port: e.Port}] = struct{}{}
+			seenMatched[e.Key()] = true
+			matchedPorts[protoPort{e.Proto, e.Port}] = true
 			if name == "" && e.Name != "" {
 				name = listen.SanitizeDisplay(e.Name)
 			}
 		}
 		seenExtra := make(map[protoPort]struct{})
 		var extras []protoPort
+		var hidden []string
 		for _, e := range all {
 			if !sameProcess(id, e) {
 				continue
@@ -201,7 +216,12 @@ func printOtherListeners(errw io.Writer, ids []listen.Ident, matched, all []list
 				name = listen.SanitizeDisplay(e.Name)
 			}
 			pp := protoPort{proto: e.Proto, port: e.Port}
-			if _, ok := seenMatched[pp]; ok {
+			if seenMatched[e.Key()] {
+				continue
+			}
+			if matchedPorts[pp] || e.UDPUnverified {
+				hidden = append(hidden, e.ProtoLabel()+" "+listen.SanitizeDisplay(listen.Endpoint(e)))
+				seenMatched[e.Key()] = true
 				continue
 			}
 			if _, ok := seenExtra[pp]; ok {
@@ -209,6 +229,10 @@ func printOtherListeners(errw io.Writer, ids []listen.Ident, matched, all []list
 			}
 			seenExtra[pp] = struct{}{}
 			extras = append(extras, pp)
+		}
+		if len(hidden) > 0 {
+			sort.Strings(hidden)
+			fmt.Fprintf(errw, "pid %d also has filtered sockets: %s\n", id.PID, strings.Join(hidden, ", "))
 		}
 		if len(extras) == 0 {
 			continue
@@ -409,22 +433,24 @@ func isDigits(s string) bool {
 	return true
 }
 
-// isPortSpec reports whether s consists only of ASCII digits, ',' and '-' and
-// contains at least one digit, so it should be parsed as a port list or range
-// rather than treated as a search query.
+// Recognize numeric lists even with spaces around separators. Preserve
+// space-separated numbers without separators as an AND search.
 func isPortSpec(s string) bool {
-	hasDigit := false
+	hasDigit, separator, space := false, false, false
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		switch {
 		case c >= '0' && c <= '9':
 			hasDigit = true
 		case c == ',' || c == '-':
+			separator = true
+		case c == ' ' || c == '\t':
+			space = true
 		default:
 			return false
 		}
 	}
-	return hasDigit
+	return hasDigit && (separator || !space)
 }
 
 func usage() string {
@@ -448,30 +474,10 @@ Flags:
   -k, --kill           kill processes on <ports>
   -y, --yes            do not ask before -k (required if stdin is not a TTY)
 
+Safety:
+  Docker forwarding processes are protected. Windows udp? rows have
+  unknown peer state and cannot independently qualify a PID for -k.
+
 TUI:
-  / or click Search      filter as you type
-  ctrl+f                 same as /
-  enter while searching  keep the filter, return to the list
-  ↑/↓ / j/k / wheel      move
-  ctrl+p / ctrl+n        move up / down
-  ctrl+u / ctrl+d        page up / down
-  pgup / pgdn            page up / down
-  g / G / home / end     first / last row
-  click a row            select it
-  click header           sort by column
-  p                      hide rows with an unknown PID
-  4 / 6                  IPv4 / IPv6 only (same key again shows both)
-  e                      only listeners not bound to loopback (! marks them)
-  y                      copy addr:port
-  o                      open http(s)://addr:port in a browser (TCP)
-  a                      auto-refresh every 2s
-  s / S                  sort / reverse
-  enter / space          expand or collapse a group
-  click ▸                expand or collapse a group
-  h / l / ← / →          collapse / expand
-  esc / ctrl+c           clear search
-  r / ctrl+r             reload now
-  x                      kill selected process (asks for confirmation)
-  q / ctrl+c             quit (outside search)
-`
+` + tui.KeyHelp
 }

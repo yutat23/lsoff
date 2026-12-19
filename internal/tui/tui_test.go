@@ -34,7 +34,7 @@ func TestRowIndexAt(t *testing.T) {
 }
 
 func TestMouseSelectsRow(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.loading = false
@@ -61,7 +61,7 @@ func TestMouseSelectsRow(t *testing.T) {
 }
 
 func TestMouseWheel(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.rows = make([]viewRow, 5)
@@ -78,7 +78,7 @@ func TestMouseWheel(t *testing.T) {
 }
 
 func TestSlashStartsSearch(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.loading = false
@@ -103,7 +103,7 @@ func TestSlashStartsSearch(t *testing.T) {
 }
 
 func TestLetterDoesNotStartSearch(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.loading = false
@@ -127,7 +127,7 @@ func TestLetterDoesNotStartSearch(t *testing.T) {
 }
 
 func TestFilterCtrlCClearsLikeEsc(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.loading = false
@@ -158,7 +158,7 @@ func TestFilterCtrlCClearsLikeEsc(t *testing.T) {
 }
 
 func TestInitialQuery(t *testing.T) {
-	m := newModel(false, false, false, false, "sshd")
+	m := newModel(Options{Query: "sshd"})
 	if m.filter.Value() != "sshd" || !m.filtering {
 		t.Fatalf("query not applied: %q filtering=%v", m.filter.Value(), m.filtering)
 	}
@@ -198,7 +198,7 @@ func TestSearchLineFitsWidth(t *testing.T) {
 	for _, w := range []int{80, 40, 20} {
 		for qname, q := range queries {
 			for _, st := range states {
-				var mm tea.Model = newModel(false, false, false, false, q)
+				var mm tea.Model = newModel(Options{Query: q})
 				start := w
 				if st.name == "shrunk mid-query" {
 					start = 300
@@ -212,7 +212,7 @@ func TestSearchLineFitsWidth(t *testing.T) {
 			}
 		}
 		// The placeholder shown for an empty query must fit as well.
-		var mm tea.Model = newModel(false, false, false, false, "")
+		var mm tea.Model = newModel(Options{})
 		mm = key(mm, tea.WindowSizeMsg{Width: w, Height: 24})
 		line := strings.Split(mm.View(), "\n")[viewFilterY]
 		if n := lipgloss.Width(line); n > w {
@@ -222,7 +222,7 @@ func TestSearchLineFitsWidth(t *testing.T) {
 }
 
 func TestViewSanitizesShortCwd(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -247,7 +247,7 @@ func TestViewSanitizesShortCwd(t *testing.T) {
 }
 
 func TestIPFamilyFiltersToggleAndSwitch(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -291,7 +291,7 @@ func TestIPFamilyFiltersToggleAndSwitch(t *testing.T) {
 }
 
 func TestIPFamilyFilterComposesWithProtocolPIDAndSearch(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -394,7 +394,7 @@ func TestSortKeyAtX(t *testing.T) {
 }
 
 func TestCycleSort(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	if m.sortKey != listen.SortPort {
 		t.Fatal(m.sortKey)
 	}
@@ -405,7 +405,7 @@ func TestCycleSort(t *testing.T) {
 }
 
 func TestHeaderClickTogglesSort(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.all = []listen.Entry{
@@ -453,7 +453,7 @@ func TestSelectedRowStylesWholeLine(t *testing.T) {
 }
 
 func TestStaleLoadIgnored(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.loadGen = 2
 	m.all = []listen.Entry{{Port: 1}}
 	next, _ := m.Update(loadedMsg{gen: 1, entries: []listen.Entry{{Port: 99}}})
@@ -467,7 +467,7 @@ func TestStaleLoadIgnored(t *testing.T) {
 // place of nothing, the "refreshing..." placeholder or an earlier count, so
 // the count stays current across reloads but never overwrites action feedback.
 func TestReloadStatusRule(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	entries := []listen.Entry{
@@ -532,7 +532,7 @@ func TestFormatRowSanitizes(t *testing.T) {
 }
 
 func TestJKMovesCursor(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.rows = make([]viewRow, 5)
@@ -555,7 +555,7 @@ func TestJKMovesCursor(t *testing.T) {
 }
 
 func TestCtrlDAndCtrlUPageTableAndSearch(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 20
 	m.loading = false
@@ -592,8 +592,8 @@ func TestCtrlDAndCtrlUPageTableAndSearch(t *testing.T) {
 }
 
 func TestShortcutBarAtBottom(t *testing.T) {
-	m := newModel(false, false, false, false, "")
-	m.width = 120
+	m := newModel(Options{})
+	m.width = 180
 	view := m.View()
 	lines := strings.Split(view, "\n")
 	if len(lines) < 3 {
@@ -603,7 +603,7 @@ func TestShortcutBarAtBottom(t *testing.T) {
 		t.Fatalf("title should be first: %q", lines[0])
 	}
 	bar := lines[len(lines)-1]
-	for _, want := range []string{"search", "move", "expand", "pid", "copy", "auto-refresh", "reload", "sort", "kill", "quit"} {
+	for _, want := range []string{"search", "move", "expand", "pid", "copy", "auto-refresh", "reload", "sort", "kill", "quit", "help", "open", "scope"} {
 		if !strings.Contains(bar, want) {
 			t.Fatalf("shortcuts missing %q: %q", want, bar)
 		}
@@ -657,7 +657,7 @@ func TestRenderShortcutsFitsWidth(t *testing.T) {
 }
 
 func TestXStartsKillConfirm(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.loading = false
@@ -678,8 +678,8 @@ func stubKill(t *testing.T) *[]listen.Ident {
 	t.Helper()
 	var got []listen.Ident
 	prev := killOne
-	killOne = func(id listen.Ident) error {
-		got = append(got, id)
+	killOne = func(target listen.Entry) error {
+		got = append(got, target.Ident())
 		return nil
 	}
 	t.Cleanup(func() { killOne = prev })
@@ -691,7 +691,7 @@ func stubKill(t *testing.T) *[]listen.Ident {
 // the next process, and make both the box and y switch to that process.
 func TestKillConfirmSurvivesReload(t *testing.T) {
 	killed := stubKill(t)
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -731,8 +731,8 @@ func TestKillConfirmSurvivesReload(t *testing.T) {
 
 	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
 	m = next.(model)
-	if m.confirm || m.confirmID != (listen.Ident{}) || m.confirmName != "" {
-		t.Fatalf("y did not clear the dialog: confirm=%v id=%+v name=%q", m.confirm, m.confirmID, m.confirmName)
+	if m.confirm || m.confirmEntry.Ident() != (listen.Ident{}) || m.confirmEntry.Name != "" {
+		t.Fatalf("y did not clear the dialog: confirm=%v id=%+v name=%q", m.confirm, m.confirmEntry.Ident(), m.confirmEntry.Name)
 	}
 	if cmd == nil {
 		t.Fatal("y should return a kill command")
@@ -755,7 +755,7 @@ func TestKillConfirmSurvivesReload(t *testing.T) {
 // used to replace "killed pid N" with the socket count as soon as it landed,
 // so the confirmation was on screen for only a few milliseconds.
 func TestKillStatusSurvivesReload(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -821,7 +821,7 @@ func TestActionErrorSurvivesReload(t *testing.T) {
 		}, "open http://127.0.0.1:8000/: xdg-open not found"},
 	}
 	for _, c := range cases {
-		var mm tea.Model = newModel(false, false, false, false, "")
+		var mm tea.Model = newModel(Options{})
 		mm, _ = mm.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 		load := func() {
 			t.Helper()
@@ -863,7 +863,7 @@ func TestActionErrorSurvivesReload(t *testing.T) {
 
 	// A successful copy replaces an earlier copy error.
 	stubClipboard(t, nil)
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.all = entries
@@ -880,7 +880,7 @@ func TestActionErrorSurvivesReload(t *testing.T) {
 // auto-refresh heals itself. An action error outranks it on screen.
 func TestLoadErrorClearedByNextLoad(t *testing.T) {
 	entries := []listen.Entry{{Proto: listen.TCP, Port: 8000, Addr: "127.0.0.1", PID: 100, Start: 1000, Name: "alpha"}}
-	var mm tea.Model = newModel(false, false, false, false, "")
+	var mm tea.Model = newModel(Options{})
 	mm, _ = mm.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	load := func(err error) {
 		t.Helper()
@@ -924,7 +924,7 @@ func TestKillConfirmCancelClearsTarget(t *testing.T) {
 		{Type: tea.KeyEsc},
 		{Type: tea.KeyRunes, Runes: []rune("q")},
 	} {
-		m := newModel(false, false, false, false, "")
+		m := newModel(Options{})
 		m.width = 80
 		m.height = 24
 		m.loading = false
@@ -933,16 +933,16 @@ func TestKillConfirmCancelClearsTarget(t *testing.T) {
 		}
 		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")})
 		m = next.(model)
-		if m.confirmID != (listen.Ident{PID: 12, Start: 1}) || m.confirmName != "nginx" {
-			t.Fatalf("x captured id=%+v name=%q", m.confirmID, m.confirmName)
+		if m.confirmEntry.Ident() != (listen.Ident{PID: 12, Start: 1}) || m.confirmEntry.Name != "nginx" {
+			t.Fatalf("x captured id=%+v name=%q", m.confirmEntry.Ident(), m.confirmEntry.Name)
 		}
 		next, cmd := m.Update(key)
 		m = next.(model)
 		if cmd != nil {
 			t.Fatalf("%s should not return a command", key)
 		}
-		if m.confirm || m.confirmID != (listen.Ident{}) || m.confirmName != "" {
-			t.Fatalf("%s left confirm=%v id=%+v name=%q", key, m.confirm, m.confirmID, m.confirmName)
+		if m.confirm || m.confirmEntry.Ident() != (listen.Ident{}) || m.confirmEntry.Name != "" {
+			t.Fatalf("%s left confirm=%v id=%+v name=%q", key, m.confirm, m.confirmEntry.Ident(), m.confirmEntry.Name)
 		}
 	}
 	if len(*killed) != 0 {
@@ -951,7 +951,7 @@ func TestKillConfirmCancelClearsTarget(t *testing.T) {
 }
 
 func TestDockerEntryIsRenderableAndNotKillable(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -978,7 +978,7 @@ func TestDockerEntryIsRenderableAndNotKillable(t *testing.T) {
 // TestXOnUnknownPIDSuggestsRoot: a host process whose PID could not be read
 // usually needs more privileges, unlike a Docker row.
 func TestXOnUnknownPIDSuggestsRoot(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.loading = false
@@ -996,7 +996,7 @@ func TestXOnUnknownPIDSuggestsRoot(t *testing.T) {
 // "\n" inside Render, so lipgloss padded the empty second line and the next
 // detail line (PORT, then ID) started after a run of spaces.
 func TestDockerDetailLinesStartAtColumnZero(t *testing.T) {
-	var mm tea.Model = newModel(false, false, false, false, "")
+	var mm tea.Model = newModel(Options{})
 	mm, _ = mm.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	mm, _ = mm.Update(loadedMsg{gen: mm.(model).loadGen, entries: []listen.Entry{{
 		Proto: listen.TCP, Port: 8080, Addr: "0.0.0.0", Name: "docker:web",
@@ -1033,7 +1033,7 @@ func TestDockerDetailLinesStartAtColumnZero(t *testing.T) {
 // in either reached the terminal and a newline split the detail block.
 func TestDockerDetailSanitized(t *testing.T) {
 	render := func(id, proto string) string {
-		var mm tea.Model = newModel(false, false, false, false, "")
+		var mm tea.Model = newModel(Options{})
 		mm, _ = mm.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 		mm, _ = mm.Update(loadedMsg{gen: mm.(model).loadGen, entries: []listen.Entry{{
 			Proto: listen.TCP, Port: 8080, Addr: "0.0.0.0", Name: "docker:web",
@@ -1077,7 +1077,7 @@ func TestDockerDetailSanitized(t *testing.T) {
 }
 
 func TestTogglePIDFilter(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.loading = false
@@ -1215,7 +1215,7 @@ func TestViewFitsWidth(t *testing.T) {
 		}},
 	}
 	render := func(w int, set func(tea.Model) tea.Model) (model, []string) {
-		var mm tea.Model = newModel(false, false, false, false, "")
+		var mm tea.Model = newModel(Options{})
 		// Size the model the way the program does, so the search input is
 		// fitted by fitFilter.
 		mm = key(mm, tea.WindowSizeMsg{Width: w, Height: 24})
@@ -1317,7 +1317,7 @@ func TestViewFitsHeight(t *testing.T) {
 	}
 	for _, h := range []int{minViewHeight, minViewHeight + 1, 16, 20, 24, 30, 40, 50, 80} {
 		for _, st := range states {
-			var mm tea.Model = newModel(false, false, false, false, "")
+			var mm tea.Model = newModel(Options{})
 			mm, _ = mm.Update(tea.WindowSizeMsg{Width: 100, Height: h})
 			mm, _ = mm.Update(loadedMsg{gen: mm.(model).loadGen, entries: entries})
 			mm = st.set(mm)
@@ -1449,7 +1449,7 @@ func TestTruncateByDisplayWidth(t *testing.T) {
 // TestAutoToggleDoesNotStackTickChains: on/off/on used to leave the first
 // chain alive as well, halving the refresh interval with every toggle.
 func TestAutoToggleDoesNotStackTickChains(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.loading = false
@@ -1480,7 +1480,7 @@ func TestAutoToggleDoesNotStackTickChains(t *testing.T) {
 }
 
 func TestTickIgnoredWhenAutoOff(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	if _, cmd := m.Update(tickMsg{gen: m.autoGen}); cmd != nil {
@@ -1489,7 +1489,7 @@ func TestTickIgnoredWhenAutoOff(t *testing.T) {
 }
 
 func TestToggleNonLoopbackFilter(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -1572,7 +1572,7 @@ func TestToggleNonLoopbackFilter(t *testing.T) {
 }
 
 func TestNonLoopbackFilterComposesWithProtocolPIDFamilyAndSearch(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 120
 	m.height = 24
 	m.loading = false
@@ -1616,7 +1616,7 @@ func TestNonLoopbackFilterComposesWithProtocolPIDFamilyAndSearch(t *testing.T) {
 }
 
 func TestInitialNonLoopback(t *testing.T) {
-	var mm tea.Model = newModel(false, false, false, true, "")
+	var mm tea.Model = newModel(Options{NonLoopback: true})
 	if !mm.(model).nonLoopback {
 		t.Fatal("expected nonLoopback=true on newModel")
 	}
@@ -1754,7 +1754,7 @@ func stubOpen(t *testing.T, err error) *[]string {
 
 func TestOpenInBrowser(t *testing.T) {
 	opened := stubOpen(t, nil)
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -1802,7 +1802,7 @@ func TestOpenInBrowserErrorsAndEmpty(t *testing.T) {
 	opened := stubOpen(t, nil)
 
 	// UDP row fails synchronously without calling the opener.
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -1823,7 +1823,7 @@ func TestOpenInBrowserErrorsAndEmpty(t *testing.T) {
 	}
 
 	// An opener failure delivered via openedMsg is shown in the view.
-	next, _ = got.Update(openedMsg{url: "http://127.0.0.1:3000/", err: fmt.Errorf("xdg-open not found")})
+	next, _ = got.Update(openedMsg{gen: got.statusGen, url: "http://127.0.0.1:3000/", err: fmt.Errorf("xdg-open not found")})
 	got = next.(model)
 	wantErr := "open http://127.0.0.1:3000/: xdg-open not found"
 	if got.status != "" || got.err == nil || got.err.Error() != wantErr {
@@ -1834,7 +1834,7 @@ func TestOpenInBrowserErrorsAndEmpty(t *testing.T) {
 	}
 
 	// No rows selected sets "nothing selected".
-	empty := newModel(false, false, false, false, "")
+	empty := newModel(Options{})
 	empty.width = 100
 	empty.height = 24
 	empty.loading = false
@@ -1850,7 +1850,7 @@ func TestOpenInBrowserErrorsAndEmpty(t *testing.T) {
 
 func TestOpenInBrowserIgnoredWhileSearchingAndConfirming(t *testing.T) {
 	opened := stubOpen(t, nil)
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -1891,7 +1891,7 @@ func TestOpenInBrowserIgnoredWhileSearchingAndConfirming(t *testing.T) {
 // URL is opened.
 func TestOpenInBrowserReloadDoesNotRetargetURL(t *testing.T) {
 	opened := stubOpen(t, nil)
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -1982,7 +1982,7 @@ func TestDetailPaneUptime(t *testing.T) {
 	stubNowAndLocal(t, current, jst)
 
 	render := func(entries []listen.Entry) []string {
-		var mm tea.Model = newModel(false, false, false, false, "")
+		var mm tea.Model = newModel(Options{})
 		mm, _ = mm.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 		mm, _ = mm.Update(loadedMsg{gen: mm.(model).loadGen, entries: entries})
 		lines := strings.Split(mm.View(), "\n")
@@ -2056,7 +2056,7 @@ func TestDetailPaneHeightConstantAcrossSelections(t *testing.T) {
 	stubNowAndLocal(t, start.Add(2*time.Hour), time.UTC)
 
 	lineCount := func(entries []listen.Entry) int {
-		var mm tea.Model = newModel(false, false, false, false, "")
+		var mm tea.Model = newModel(Options{})
 		mm, _ = mm.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 		mm, _ = mm.Update(loadedMsg{gen: mm.(model).loadGen, entries: entries})
 		return len(strings.Split(mm.View(), "\n"))

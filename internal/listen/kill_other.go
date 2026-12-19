@@ -6,10 +6,7 @@ import (
 	"errors"
 	"os"
 	"syscall"
-	"time"
 )
-
-const killWait = 2 * time.Second
 
 // Kill sends SIGTERM then SIGKILL, re-checking the start token before SIGKILL.
 func Kill(id Ident) error {
@@ -29,26 +26,8 @@ func Kill(id Ident) error {
 		}
 		return err
 	}
-	deadline := time.Now().Add(killWait)
-	for time.Now().Before(deadline) {
-		if err := verifyStart(id); err != nil {
-			return nil
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if err := verifyStart(id); err != nil {
-		return nil
-	}
-	return p.Kill()
-}
-
-func verifyStart(id Ident) error {
-	cur, err := procStartToken(id.PID)
-	if err != nil {
-		return err
-	}
-	if cur != id.Start {
-		return errIdentityMismatch
-	}
-	return nil
+	return waitForExit(
+		func() error { return verifyStart(id) },
+		func() error { return p.Kill() },
+	)
 }

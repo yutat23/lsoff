@@ -179,7 +179,7 @@ func groupHasNonLoopback(sockets []listen.Entry) bool {
 // with otherwise similar entries remain distinct.
 func sortGroups(groups []listenerGroup, key listen.SortKey, desc bool) {
 	sort.SliceStable(groups, func(i, j int) bool {
-		return repLess(groups[i].sockets[0], groups[j].sockets[0], key, desc)
+		return listen.Less(groups[i].sockets[0], groups[j].sockets[0], key, desc)
 	})
 }
 
@@ -195,18 +195,4 @@ func groupKeyForEntry(e listen.Entry, index int) groupKey {
 
 func isGroupable(key groupKey) bool {
 	return key.owner.kind != ownerAnonymous
-}
-
-// repLess reports whether a sorts strictly before b, deferring to
-// listen.SortBy so group order always matches the row order inside a group.
-// listen.SortBy is stable, so sorting the pair as [b, a] only puts a first when
-// a is strictly smaller; equal-comparing entries keep their input order and
-// repLess reports false, which keeps sort.SliceStable stable for ties.
-func repLess(a, b listen.Entry, key listen.SortKey, desc bool) bool {
-	if a == b {
-		return false
-	}
-	pair := []listen.Entry{b, a}
-	listen.SortBy(pair, key, desc)
-	return pair[0] == a
 }

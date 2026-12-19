@@ -21,3 +21,18 @@ func TestParseProcArgs2(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestProcArgsBoundaries(t *testing.T) {
+	for _, tt := range []struct{ raw, want string }{
+		{"\x02\x00\x00\x00/bin/go\x00\x00demo\x00MARKER=dummy\x00", "demo"},
+		{"\x02\x00\x00\x00/test\x00\x00\x00\x00\x00MARKER=dummy\x00", ""},
+		{"\x03\x00\x00\x00/test\x00\x00\x00cmd\x00\x00arg\x00MARKER=dummy\x00", "cmd arg"},
+		{"\x01\x00\x00\x00/test\x00x\x00cmd\x00", ""},
+		{"\x01\x00\x00\x00/test\x00\x00\x00cmd", ""},
+		{"\xff\xff\xff\x7f/test\x00\x00\x00cmd\x00", ""},
+	} {
+		if got := parseProcArgs2([]byte(tt.raw)); got != tt.want {
+			t.Errorf("%q: got %q, want %q", tt.raw, got, tt.want)
+		}
+	}
+}

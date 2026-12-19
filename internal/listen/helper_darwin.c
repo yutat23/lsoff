@@ -60,11 +60,11 @@ int lsoff_parse_listen(const struct socket_fdinfo *si, int *proto, int *port, ch
 		return 1;
 	}
 
-	if (si->psi.soi_protocol == IPPROTO_UDP || si->psi.soi_type == SOCK_DGRAM) {
+	if (si->psi.soi_protocol == IPPROTO_UDP && si->psi.soi_type == SOCK_DGRAM) {
 		const struct in_sockinfo *in = &si->psi.soi_proto.pri_in;
 		int p = ntohs((uint16_t)in->insi_lport);
 		int fp = ntohs((uint16_t)in->insi_fport);
-		if (p == 0 || fp != 0) {
+		if (p == 0 || fp != 0 || !IN6_IS_ADDR_UNSPECIFIED(&in->insi_faddr.ina_6)) {
 			return 0;
 		}
 		*proto = IPPROTO_UDP;
@@ -175,7 +175,7 @@ static int walk_pcblist(const char *buf, size_t len, int is_tcp, struct sock_sin
 				break;
 			}
 			/* UDP has no LISTEN state: bound and unconnected is the analogue. */
-			listening = ntohs(xi->inp_fport) == 0;
+			listening = ntohs(xi->inp_fport) == 0 && IN6_IS_ADDR_UNSPECIFIED(&xi->inp_dependfaddr.inp6_foreign);
 		}
 
 		int lport = ntohs(xi->inp_lport);

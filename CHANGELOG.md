@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TUI / JSON: show process start time and uptime: add an `UP` line to the TUI detail pane (uptime and local start time, or `-` when unknown or for Docker rows) and include `"start_time"` (UTC RFC3339, omitted when unknown) in JSON output. On Linux, the start time is derived from `/proc/stat` `btime` and `AT_CLKTCK` (accurate to about a second).
 - CLI: accept comma-separated ports and inclusive port ranges on the command line (such as `lsoff 3000-3010`, `lsoff 3000,5173,8080`, and `lsoff -k 3000-3010`), returning exit 0 on any match, 1 on no match, and 2 on a malformed list; text with letters stays a search query (`-q` searches literal text like `3000-3010`). With `-k`, report other listeners held by each target process outside the matched rows, report skipped no-PID rows alongside killable targets, and refuse PIDs whose rows carry conflicting process identities.
 
+### Fixed
+
+- Protect Docker Desktop's shared backend and docker-proxy. Recheck process identity and socket ownership before termination and report inspection failures.
+- Keep environment variables out of macOS command lines when the first argument is empty.
+- Mark Windows UDP rows with unknown peer state as `udp?` and add `udp_unverified` to JSON. Refuse termination based solely on these rows.
+- Show the PID and other sockets during TUI confirmation and prevent duplicate or interrupted termination. Add `?` help and `BIND` details, preserve long search queries and reduce allocations while sorting groups.
+- Accept spaces around port separators and warn about other filtered addresses on the same port before killing.
+
 ## [0.1.6] - 2026-11-13
 
 ### Changed

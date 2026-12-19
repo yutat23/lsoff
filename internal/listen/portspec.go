@@ -23,10 +23,12 @@ func ParsePorts(s string) ([]PortRange, error) {
 	parts := strings.Split(s, ",")
 	ranges := make([]PortRange, 0, len(parts))
 	for _, part := range parts {
+		part = strings.TrimSpace(part)
 		if part == "" {
 			return nil, fmt.Errorf("invalid port list %q: empty item", s)
 		}
 		loStr, hiStr, hasDash := strings.Cut(part, "-")
+		loStr, hiStr = strings.TrimSpace(loStr), strings.TrimSpace(hiStr)
 		if !hasDash {
 			p, err := parsePortToken(part, s)
 			if err != nil {

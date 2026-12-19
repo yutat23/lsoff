@@ -68,10 +68,19 @@ type Entry struct {
 	Project           string    `json:"project"`
 	Start             uint64    `json:"-"`
 	StartTime         time.Time `json:"start_time,omitzero"`
+	UDPUnverified     bool      `json:"udp_unverified,omitempty"`
 	Source            Source    `json:"source,omitempty"`
 	ContainerID       string    `json:"container_id,omitempty"`
 	ContainerPort     uint16    `json:"container_port,omitempty"`
 	ContainerProtocol string    `json:"container_protocol,omitempty"`
+}
+
+// ProtoLabel marks Windows UDP rows whose peer state cannot be determined.
+func (e Entry) ProtoLabel() string {
+	if e.UDPUnverified {
+		return "udp?"
+	}
+	return e.Proto.String()
 }
 
 // Key uniquely identifies a listener row.
@@ -191,25 +200,29 @@ func Sort(entries []Entry) {
 // SortBy orders listeners by key. Ties break on port, proto, addr, PID.
 func SortBy(entries []Entry, key SortKey, desc bool) {
 	sort.SliceStable(entries, func(i, j int) bool {
-		a, b := entries[i], entries[j]
-		c := compareEntries(a, b, key)
-		if c == 0 {
-			c = cmp.Compare(a.Port, b.Port)
-		}
-		if c == 0 {
-			c = cmp.Compare(a.Proto, b.Proto)
-		}
-		if c == 0 {
-			c = strings.Compare(a.Addr, b.Addr)
-		}
-		if c == 0 {
-			c = cmp.Compare(a.PID, b.PID)
-		}
-		if desc {
-			return c > 0
-		}
-		return c < 0
+		return Less(entries[i], entries[j], key, desc)
 	})
+}
+
+// Less compares two listeners with the same tie breakers as SortBy.
+func Less(a, b Entry, key SortKey, desc bool) bool {
+	c := compareEntries(a, b, key)
+	if c == 0 {
+		c = cmp.Compare(a.Port, b.Port)
+	}
+	if c == 0 {
+		c = cmp.Compare(a.Proto, b.Proto)
+	}
+	if c == 0 {
+		c = strings.Compare(a.Addr, b.Addr)
+	}
+	if c == 0 {
+		c = cmp.Compare(a.PID, b.PID)
+	}
+	if desc {
+		return c > 0
+	}
+	return c < 0
 }
 
 func compareEntries(a, b Entry, key SortKey) int {
@@ -289,7 +302,7 @@ func FormatTable(w io.Writer, entries []Entry) error {
 	rows = append(rows, tableHeader)
 	for _, e := range entries {
 		rows = append(rows, []string{
-			e.Proto.String(),
+			e.ProtoLabel(),
 			strconv.FormatUint(uint64(e.Port), 10),
 			displayCell(e.Addr),
 			pidString(e.PID),

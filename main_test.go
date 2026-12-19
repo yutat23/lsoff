@@ -500,7 +500,7 @@ func TestRunOutOfRangePortExitsTwo(t *testing.T) {
 func stubKill(t *testing.T, fn func(listen.Ident) error) {
 	t.Helper()
 	prev := killOne
-	killOne = fn
+	killOne = func(e listen.Entry) error { return fn(e.Ident()) }
 	t.Cleanup(func() { killOne = prev })
 }
 
@@ -824,8 +824,7 @@ func TestRunKillAlsoListensNotice(t *testing.T) {
 		{Proto: listen.TCP, Port: 9229, Addr: "127.0.0.1", PID: 123, Start: 50, Name: "node"},
 		{Proto: listen.TCP, Port: 9229, Addr: "::1", PID: 123, Start: 50, Name: "node"},
 		{Proto: listen.UDP, Port: 3000, Addr: "127.0.0.1", PID: 123, Start: 50, Name: "node"},
-		// Same PID but different non-zero Start must not be reported as same process.
-		{Proto: listen.TCP, Port: 9999, Addr: "127.0.0.1", PID: 123, Start: 99, Name: "other"},
+		{Proto: listen.TCP, Port: 9999, Addr: "127.0.0.1", PID: 124, Start: 99, Name: "other"},
 		// Unrelated process with no extra listeners.
 		{Proto: listen.TCP, Port: 3001, Addr: "::1", PID: 456, Start: 60, Name: "vite"},
 	})
@@ -885,5 +884,71 @@ func TestRunKillRequiresYesWithoutTTY(t *testing.T) {
 	}
 	if called {
 		t.Fatal("killOne called without -y on non-TTY stdin")
+	}
+}
+
+func TestFilteredKillSafety(t *testing.T) {
+	pid := os.Getpid() + 100
+	e := listen.Entry{PID: pid, Start: 11, Port: 3000, Addr: "0.0.0.0", Name: "web"}
+	unverified := e
+	unverified.Proto = listen.UDP
+	unverified.UDPUnverified = true
+	backend := e
+	backend.Name = "com.docker.backend"
+	for _, tc := range []struct {
+		rows   []listen.Entry
+		reason string
+	}{
+		{[]listen.Entry{backend, dockerEntry(3000, "0.0.0.0", "web")}, "Docker Desktop"},
+		{[]listen.Entry{unverified}, "UDP peer unknown"},
+		{[]listen.Entry{e, {PID: pid, Start: 22, Port: 3001, Addr: "127.0.0.1"}}, "process identity differs"},
+	} {
+		stubEntries(t, tc.rows)
+		stubKill(t, func(listen.Ident) error { t.Fatal("unsafe kill"); return nil })
+		var out, errw bytes.Buffer
+		err := run([]string{"-k", "-p", "-e", "-y", "3000-3001"}, strings.NewReader(""), &out, &errw)
+		var ee *exitError
+		if !errors.As(err, &ee) || ee.code != 1 || !strings.Contains(errw.String(), tc.reason) {
+			t.Fatalf("%s: got %v / %s", tc.reason, err, errw.String())
+		}
+	}
+}
+
+func TestFilteredAddressNotice(t *testing.T) {
+	stubEntries(t, []listen.Entry{
+		{Port: 8080, Addr: "192.168.1.10", PID: 42, Start: 123},
+		{Port: 8080, Addr: "127.0.0.1", PID: 42, Start: 123},
+	})
+	stubKill(t, func(listen.Ident) error { t.Fatal("cancelled"); return nil })
+	var out, errw bytes.Buffer
+	err := run([]string{"-k", "-e", "8080"}, strings.NewReader("n\n"), &out, &errw)
+	if err == nil || !strings.Contains(errw.String(), "also has filtered sockets: tcp 127.0.0.1:8080\nKill ") {
+		t.Fatalf("got %v %s", err, errw.String())
+	}
+}
+
+func TestPortListSpacing(t *testing.T) {
+	cfg, err := parseArgs([]string{"3000 - 3010,  8080"})
+	if err != nil || listen.FormatPorts(cfg.ports) != "3000-3010,8080" {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+	for _, bad := range []string{"3000,  ", "3000 - 30 10", "3000, ,4000"} {
+		if _, err := parseArgs([]string{bad}); err == nil {
+			t.Errorf("malformed list accepted: %q", bad)
+		}
+	}
+	cfg, err = parseArgs([]string{"3000 3010"})
+	if err != nil || cfg.query != "3000 3010" {
+		t.Fatal("lost AND search")
+	}
+}
+
+func TestOtherUnverifiedUDPNotice(t *testing.T) {
+	tcp := listen.Entry{PID: 42, Start: 1, Port: 80, Addr: "127.0.0.1"}
+	udp := listen.Entry{PID: 42, Start: 1, Port: 53000, Proto: listen.UDP, Addr: "::1", UDPUnverified: true}
+	var msg bytes.Buffer
+	printOtherListeners(&msg, []listen.Ident{tcp.Ident()}, []listen.Entry{tcp}, []listen.Entry{tcp, udp})
+	if !strings.Contains(msg.String(), "udp? [::1]:53000") || strings.Contains(msg.String(), "listens on") {
+		t.Fatal(msg.String())
 	}
 }

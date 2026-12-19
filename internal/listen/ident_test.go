@@ -82,7 +82,11 @@ func TestKillTargets(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ids, conflicts := KillTargets(tc.in)
+			targets, conflicts := KillTargets(tc.in)
+			var ids []Ident
+			for _, e := range targets {
+				ids = append(ids, e.Ident())
+			}
 			if !slices.Equal(ids, tc.wantIDs) {
 				t.Errorf("ids = %v, want %v", ids, tc.wantIDs)
 			}

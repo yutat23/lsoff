@@ -26,21 +26,30 @@ func parseProcArgs2(buf []byte) string {
 	if argc <= 0 {
 		return ""
 	}
-	rest := buf[4:]
-	if i := bytes.IndexByte(rest, 0); i >= 0 {
-		rest = rest[i+1:]
+	// XNU exec_extract_strings pads the executable path to the target's
+	// pointer width, relative to the bytes after argc. Both supported Mac
+	// architectures are 64-bit. Extra NULs are empty arguments, and skipping
+	// them would advance the argc-counted scan into the environment.
+	data := buf[4:]
+	end := bytes.IndexByte(data, 0)
+	if end <= 0 {
+		return ""
 	}
-	for len(rest) > 0 && rest[0] == 0 {
-		rest = rest[1:]
+	offset := (end + 8) &^ 7
+	if offset > len(data) || argc > len(data)-offset {
+		return ""
 	}
+	for _, b := range data[end:offset] {
+		if b != 0 {
+			return ""
+		}
+	}
+	rest := data[offset:]
 	args := make([]string, 0, argc)
-	for i := 0; i < argc && len(rest) > 0; i++ {
+	for range argc {
 		n := bytes.IndexByte(rest, 0)
 		if n < 0 {
-			if s := string(rest); s != "" {
-				args = append(args, s)
-			}
-			break
+			return ""
 		}
 		if n > 0 {
 			args = append(args, string(rest[:n]))

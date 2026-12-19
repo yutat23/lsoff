@@ -71,7 +71,15 @@ type procInfo struct {
 }
 
 // listPlatform returns LISTEN TCP sockets and bound UDP sockets via IP Helper.
-func listPlatform() ([]Entry, error) {
+func listPlatform() ([]Entry, error) { return listenersForPID(0) }
+
+// A zero PID requests the full socket table.
+func listenersForPID(pid int) ([]Entry, error) {
+	// A PID created after the snapshot began could have been recycled
+	// between reading the table and opening the process.
+	var before windows.Filetime
+	windows.GetSystemTimePreciseAsFileTime(&before)
+	cutoff := uint64(before.HighDateTime)<<32 | uint64(before.LowDateTime)
 	cache := make(map[uint32]procInfo)
 	var out []Entry
 
@@ -80,6 +88,9 @@ func listPlatform() ([]Entry, error) {
 		return nil, err
 	}
 	for _, row := range tcp4 {
+		if pid != 0 && int(row.OwningPid) != pid {
+			continue
+		}
 		if row.State != tcpStateListen {
 			continue
 		}
@@ -91,6 +102,9 @@ func listPlatform() ([]Entry, error) {
 		return nil, err
 	}
 	for _, row := range tcp6 {
+		if pid != 0 && int(row.OwningPid) != pid {
+			continue
+		}
 		if row.State != tcpStateListen {
 			continue
 		}
@@ -102,6 +116,9 @@ func listPlatform() ([]Entry, error) {
 		return nil, err
 	}
 	for _, row := range udp4 {
+		if pid != 0 && int(row.OwningPid) != pid {
+			continue
+		}
 		port := portFromDWORD(row.LocalPort)
 		if port == 0 {
 			continue
@@ -114,6 +131,9 @@ func listPlatform() ([]Entry, error) {
 		return nil, err
 	}
 	for _, row := range udp6 {
+		if pid != 0 && int(row.OwningPid) != pid {
+			continue
+		}
 		port := portFromDWORD(row.LocalPort)
 		if port == 0 {
 			continue
@@ -121,23 +141,29 @@ func listPlatform() ([]Entry, error) {
 		out = append(out, makeEntry(UDP, ipv6String(row.LocalAddr), port, row.OwningPid, cache))
 	}
 
-	Sort(out)
+	for i, e := range out {
+		if e.Start > cutoff {
+			out[i] = Entry{Proto: e.Proto, Addr: e.Addr, Port: e.Port, UDPUnverified: e.UDPUnverified}
+		}
+	}
 	return out, nil
 }
 
 func makeEntry(proto Proto, addr string, port uint16, pid uint32, cache map[uint32]procInfo) Entry {
 	info := lookupProc(pid, cache)
 	return Entry{
-		Proto:   proto,
-		Port:    port,
-		Addr:    addr,
-		PID:     int(pid),
-		Name:    info.Name,
-		Path:    info.Path,
-		Cmdline: info.Cmdline,
-		Cwd:     info.Cwd,
-		Project: ProjectName(info.Cwd),
-		Start:   info.Start,
+		Proto: proto,
+		// MIB_UDP[6]ROW_OWNER_PID has no peer address or connected flag.
+		UDPUnverified: proto == UDP,
+		Port:          port,
+		Addr:          addr,
+		PID:           int(pid),
+		Name:          info.Name,
+		Path:          info.Path,
+		Cmdline:       info.Cmdline,
+		Cwd:           info.Cwd,
+		Project:       ProjectName(info.Cwd),
+		Start:         info.Start,
 	}
 }
 

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"math/rand"
 	"strings"
 	"testing"
 
@@ -142,7 +143,7 @@ func TestFlattenGroupsDockerOwnerUsesContainerID(t *testing.T) {
 }
 
 func TestDockerGroupFiltersAndExpansion(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -191,7 +192,7 @@ func TestDockerGroupFiltersAndExpansion(t *testing.T) {
 }
 
 func TestEnterTogglesFold(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.loading = false
@@ -211,7 +212,7 @@ func TestEnterTogglesFold(t *testing.T) {
 }
 
 func TestCollapsingSelectedChildKeepsGroupSelected(t *testing.T) {
-	m := newModel(false, false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.loading = false
@@ -340,7 +341,7 @@ func TestNonLoopbackGroupCollapsedAndFiltered(t *testing.T) {
 
 	// Filtering happens before grouping: with e on, the wildcard socket survives
 	// even though the loopback socket was the group's representative.
-	mm := newModel(false, false, false, false, "")
+	mm := newModel(Options{})
 	mm.width = 100
 	mm.height = 24
 	mm.loading = false
@@ -361,5 +362,16 @@ func TestNonLoopbackGroupCollapsedAndFiltered(t *testing.T) {
 	mm = next.(model)
 	if len(mm.rows) != 1 || mm.rows[0].fold != foldCollapsed || mm.rows[0].hidden != 1 || !mm.rows[0].nonLoopback {
 		t.Fatalf("after toggling e off, expected collapsed group restored: %+v", mm.rows)
+	}
+}
+
+func BenchmarkFlattenGroups(b *testing.B) {
+	entries := make([]listen.Entry, 1000)
+	for i, port := range rand.New(rand.NewSource(1)).Perm(len(entries)) {
+		entries[i] = listen.Entry{PID: i + 1, Port: uint16(port), Addr: "127.0.0.1"}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		flattenGroups(entries, listen.SortPort, false, nil)
 	}
 }

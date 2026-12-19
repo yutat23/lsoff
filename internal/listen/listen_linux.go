@@ -92,6 +92,22 @@ type matchedEntry struct {
 	ino string
 }
 
+func listenersForPID(pid int) ([]Entry, error) {
+	socks, err := loadSockets()
+	if err != nil {
+		return nil, err
+	}
+	byInode := make(map[string][]sock)
+	for _, s := range socks {
+		byInode[s.ino] = append(byInode[s.ino], s)
+	}
+	var out []Entry
+	for _, m := range matchProcSockets(pid, byInode) {
+		out = append(out, m.Entry)
+	}
+	return out, nil
+}
+
 func matchProcSockets(pid int, byInode map[string][]sock) []matchedEntry {
 	fdDir := filepath.Join("/proc", strconv.Itoa(pid), "fd")
 	d, err := os.Open(fdDir)
@@ -122,7 +138,14 @@ func matchProcSockets(pid int, byInode map[string][]sock) []matchedEntry {
 			continue
 		}
 		if !loaded {
-			name, path, cmdline, cwd, start = procMeta(pid)
+			// Bracket the ownership check with start-token reads. Re-read
+			// the matching fd after the first token so non-listening PIDs
+			// do not require an additional stat file read.
+			start, _ = procStartToken(pid)
+			if again, err := os.Readlink(filepath.Join(fdDir, fd)); err != nil || target != again {
+				continue
+			}
+			name, path, cmdline, cwd = procMeta(pid)
 			loaded = true
 		}
 		for _, s := range ss {
@@ -148,10 +171,15 @@ func matchProcSockets(pid int, byInode map[string][]sock) []matchedEntry {
 			})
 		}
 	}
+	if loaded && start != 0 {
+		if after, err := procStartToken(pid); err != nil || after != start {
+			return nil
+		}
+	}
 	return out
 }
 
-func procMeta(pid int) (string, string, string, string, uint64) {
+func procMeta(pid int) (string, string, string, string) {
 	base := filepath.Join("/proc", strconv.Itoa(pid))
 	name := ""
 	if b, err := os.ReadFile(filepath.Join(base, "comm")); err == nil {
@@ -172,8 +200,7 @@ func procMeta(pid int) (string, string, string, string, uint64) {
 	if name == "" && path != "" {
 		name = filepath.Base(strings.TrimSuffix(path, " (deleted)"))
 	}
-	start, _ := procStartToken(pid)
-	return name, path, cmdline, cwd, start
+	return name, path, cmdline, cwd
 }
 
 func loadSockets() ([]sock, error) {
@@ -225,9 +252,10 @@ func parseProcNet(path string, proto Proto, tcp, v6 bool) ([]sock, error) {
 				continue
 			}
 		} else {
-			// Unconnected UDP (remote port 0) is the listening equivalent.
-			_, rport, err := parseHexAddr(fields[2], v6)
-			if err != nil || rport != 0 {
+			// A connected peer may itself use port zero. Require TCP_CLOSE
+			// (07, the kernel state for unconnected UDP) and no peer.
+			peer, rport, err := parseHexAddr(fields[2], v6)
+			if err != nil || fields[3] != "07" || rport != 0 || (peer != "0.0.0.0" && peer != "::") {
 				continue
 			}
 		}

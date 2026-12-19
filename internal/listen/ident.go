@@ -23,11 +23,11 @@ var (
 //
 // If rows for the same PID carry different non-zero Start tokens, that PID was
 // likely reused between reads; it is reported in conflicts (in first-seen
-// order) and excluded from ids. If some rows carry Start 0 and others a
-// non-zero Start, the non-zero token is used.
-func KillTargets(entries []Entry) (ids []Ident, conflicts []int) {
+// order) and excluded from targets. If some rows carry Start 0 and others a
+// non-zero Start, the row with a known identity is used. Prefer a verified socket.
+func KillTargets(entries []Entry) (targets []Entry, conflicts []int) {
 	type state struct {
-		start    uint64
+		entry    Entry
 		conflict bool
 	}
 	order := make([]int, 0, len(entries))
@@ -38,17 +38,17 @@ func KillTargets(entries []Entry) (ids []Ident, conflicts []int) {
 		}
 		st, ok := byPID[e.PID]
 		if !ok {
-			byPID[e.PID] = &state{start: e.Start}
+			byPID[e.PID] = &state{entry: e}
 			order = append(order, e.PID)
 			continue
 		}
 		if e.Start == 0 {
 			continue
 		}
-		if st.start == 0 {
-			st.start = e.Start
-		} else if st.start != e.Start {
+		if st.entry.Start != 0 && st.entry.Start != e.Start {
 			st.conflict = true
+		} else if st.entry.Start == 0 || (st.entry.UDPUnverified && !e.UDPUnverified) {
+			st.entry = e
 		}
 	}
 	for _, pid := range order {
@@ -57,7 +57,7 @@ func KillTargets(entries []Entry) (ids []Ident, conflicts []int) {
 			conflicts = append(conflicts, pid)
 			continue
 		}
-		ids = append(ids, Ident{PID: pid, Start: st.start})
+		targets = append(targets, st.entry)
 	}
-	return ids, conflicts
+	return targets, conflicts
 }
