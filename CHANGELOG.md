@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-19
+
 ### Added
 
 - CLI: add `-e` / `--non-loopback` to show only non-loopback listeners (`any` and `specific`), and include `"bind_scope"` (`any`, `loopback`, `specific`, or `unknown`) on every JSON row. Like `-p`, `-e` is a view filter (an empty result exits 0, while an unmatched port or query still exits 1) and also narrows `-k`.
@@ -111,7 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release: list listening TCP/UDP ports on Windows, Linux, and macOS, with an interactive TUI and optional kill.
 
-[Unreleased]: https://github.com/yutat23/lsoff/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/yutat23/lsoff/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/yutat23/lsoff/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/yutat23/lsoff/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/yutat23/lsoff/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/yutat23/lsoff/compare/v0.1.3...v0.1.4

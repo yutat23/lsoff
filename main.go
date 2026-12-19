@@ -15,7 +15,7 @@ import (
 	"golang.org/x/term"
 )
 
-var version = "0.1.6"
+var version = "0.1.7"
 
 // listAll is the socket source. Tests replace it with a fixture.
 var listAll = listen.List

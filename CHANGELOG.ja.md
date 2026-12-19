@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-19
+
 ### Added
 
 - CLI: loopback 以外に bind されたリスナー（`any` と `specific`）だけを表示する `-e` / `--non-loopback` フラグを追加し、JSON の全行に `"bind_scope"`（`any` / `loopback` / `specific` / `unknown`）を含めるようにした。`-p` と同じ表示フィルタのため、結果が空でも終了コードは 0（ポートや検索語が一致しない場合は 1）になり、`-k` の対象も絞り込める。
@@ -110,7 +112,8 @@
 
 - 初回リリース。Windows / Linux / macOS で LISTEN 中の TCP/UDP ポートを一覧し、TUI と任意の kill を提供する。
 
-[Unreleased]: https://github.com/yutat23/lsoff/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/yutat23/lsoff/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/yutat23/lsoff/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/yutat23/lsoff/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/yutat23/lsoff/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/yutat23/lsoff/compare/v0.1.3...v0.1.4
