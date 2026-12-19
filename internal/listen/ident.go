@@ -19,20 +19,45 @@ var (
 	errIdentityMismatch = errors.New("process identity changed (pid reused?)")
 )
 
-// UniqueIdents returns distinct positive PIDs in first-seen order, with the
-// start token captured for that row.
-func UniqueIdents(entries []Entry) []Ident {
-	seen := make(map[int]struct{}, len(entries))
-	out := make([]Ident, 0, len(entries))
+// KillTargets returns distinct positive PIDs in first-seen order.
+//
+// If rows for the same PID carry different non-zero Start tokens, that PID was
+// likely reused between reads; it is reported in conflicts (in first-seen
+// order) and excluded from targets. If some rows carry Start 0 and others a
+// non-zero Start, the row with a known identity is used. Prefer a verified socket.
+func KillTargets(entries []Entry) (targets []Entry, conflicts []int) {
+	type state struct {
+		entry    Entry
+		conflict bool
+	}
+	order := make([]int, 0, len(entries))
+	byPID := make(map[int]*state, len(entries))
 	for _, e := range entries {
 		if e.PID <= 0 {
 			continue
 		}
-		if _, ok := seen[e.PID]; ok {
+		st, ok := byPID[e.PID]
+		if !ok {
+			byPID[e.PID] = &state{entry: e}
+			order = append(order, e.PID)
 			continue
 		}
-		seen[e.PID] = struct{}{}
-		out = append(out, e.Ident())
+		if e.Start == 0 {
+			continue
+		}
+		if st.entry.Start != 0 && st.entry.Start != e.Start {
+			st.conflict = true
+		} else if st.entry.Start == 0 || (st.entry.UDPUnverified && !e.UDPUnverified) {
+			st.entry = e
+		}
 	}
-	return out
+	for _, pid := range order {
+		st := byPID[pid]
+		if st.conflict {
+			conflicts = append(conflicts, pid)
+			continue
+		}
+		targets = append(targets, st.entry)
+	}
+	return targets, conflicts
 }

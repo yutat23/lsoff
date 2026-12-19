@@ -70,6 +70,8 @@ func listPIDs() ([]int, error) {
 	return out, nil
 }
 
+func listenersForPID(pid int) ([]Entry, error) { return socketsForPID(pid), nil }
+
 func socketsForPID(pid int) []Entry {
 	need := C.proc_pidinfo(C.int(pid), C.PROC_PIDLISTFDS, 0, nil, 0)
 	if need <= 0 {
@@ -85,7 +87,7 @@ func socketsForPID(pid int) []Entry {
 	fdSize := int(C.sizeof_struct_proc_fdinfo)
 	count := int(n) / fdSize
 	var name, path, cmdline, cwd string
-	var start uint64
+	start, _ := procStartToken(pid)
 	loaded := false
 	var out []Entry
 
@@ -115,7 +117,6 @@ func socketsForPID(pid int) []Entry {
 			name, path = procNamePath(pid)
 			cmdline = procCmdline(pid)
 			cwd = procCwd(pid)
-			start, _ = procStartToken(pid)
 			loaded = true
 		}
 
@@ -135,6 +136,11 @@ func socketsForPID(pid int) []Entry {
 			Project: ProjectName(cwd),
 			Start:   start,
 		})
+	}
+	if loaded && start != 0 {
+		if after, err := procStartToken(pid); err != nil || after != start {
+			return nil
+		}
 	}
 	return out
 }

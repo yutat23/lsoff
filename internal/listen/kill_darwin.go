@@ -4,12 +4,9 @@ package listen
 
 import (
 	"errors"
-	"time"
 
 	"golang.org/x/sys/unix"
 )
-
-const killWait = 2 * time.Second
 
 // Kill sends SIGTERM, then SIGKILL only if the process start time still matches.
 //
@@ -27,17 +24,10 @@ func Kill(id Ident) error {
 		}
 		return err
 	}
-	deadline := time.Now().Add(killWait)
-	for time.Now().Before(deadline) {
-		if err := verifyStart(id); err != nil {
-			return nil
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if err := signalIfSame(id, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
-		return err
-	}
-	return nil
+	return waitForExit(
+		func() error { return verifyStart(id) },
+		func() error { return signalIfSame(id, unix.SIGKILL) },
+	)
 }
 
 func signalIfSame(id Ident, sig unix.Signal) error {
@@ -45,15 +35,4 @@ func signalIfSame(id Ident, sig unix.Signal) error {
 		return err
 	}
 	return unix.Kill(id.PID, sig)
-}
-
-func verifyStart(id Ident) error {
-	cur, err := procStartToken(id.PID)
-	if err != nil {
-		return err
-	}
-	if cur != id.Start {
-		return errIdentityMismatch
-	}
-	return nil
 }

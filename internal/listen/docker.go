@@ -47,7 +47,7 @@ func ContainerName(e Entry) string {
 }
 
 // mergeDocker gives a Docker publication precedence over an anonymous host
-// row or a clearly identified docker-proxy row with the same listener
+// row or a Docker forwarding process with the same listener
 // identity. A real, identified host process is retained because the mapping
 // may be unrelated to that process.
 func mergeDocker(entries, dockerEntries []Entry) []Entry {
@@ -67,7 +67,7 @@ func mergeDocker(entries, dockerEntries []Entry) []Entry {
 	out := entries[:0]
 	for _, e := range entries {
 		if e.Source != SourceDocker {
-			if _, ok := dockerKeys[listenerIdentity(e)]; ok && (e.PID <= 0 || isDockerProxy(e)) {
+			if _, ok := dockerKeys[listenerIdentity(e)]; ok && (e.PID <= 0 || isDockerProxy(e) || isDesktopBackend(e)) {
 				continue
 			}
 		}
@@ -92,4 +92,15 @@ func isDockerProxy(e Entry) bool {
 		}
 	}
 	return false
+}
+
+// Docker Desktop multiplexes many containers through a single host process.
+// Protect it even when discovery times out or -p hides the published rows.
+func isDesktopBackend(e Entry) bool {
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(e.Path, "\\", "/")))
+	if base == "" || base == "." {
+		base = strings.ToLower(e.Name)
+	}
+	base = strings.TrimSuffix(base, " (deleted)")
+	return strings.TrimSuffix(base, ".exe") == "com.docker.backend"
 }

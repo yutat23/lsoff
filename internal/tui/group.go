@@ -18,12 +18,13 @@ const (
 )
 
 type viewRow struct {
-	e       listen.Entry
-	group   groupKey
-	grouped bool
-	fold    foldState
-	hidden  int
-	last    bool
+	e           listen.Entry
+	group       groupKey
+	grouped     bool
+	fold        foldState
+	hidden      int
+	last        bool
+	nonLoopback bool
 }
 
 func (r viewRow) id() string {
@@ -115,22 +116,62 @@ func flattenGroups(entries []listen.Entry, key listen.SortKey, desc bool, expand
 	out := make([]viewRow, 0, len(entries))
 	for _, g := range groups {
 		if len(g.sockets) == 1 {
-			out = append(out, viewRow{e: g.sockets[0], group: g.key, grouped: isGroupable(g.key), fold: foldNone})
+			e := g.sockets[0]
+			out = append(out, viewRow{
+				e:           e,
+				group:       g.key,
+				grouped:     isGroupable(g.key),
+				fold:        foldNone,
+				nonLoopback: listen.ScopeOf(e.Addr).NonLoopback(),
+			})
 			continue
 		}
 		if expanded[g.key] {
-			out = append(out, viewRow{e: g.sockets[0], group: g.key, grouped: true, fold: foldExpanded})
-			for i, e := range g.sockets {
+			e := g.sockets[0]
+			out = append(out, viewRow{
+				e:           e,
+				group:       g.key,
+				grouped:     true,
+				fold:        foldExpanded,
+				nonLoopback: listen.ScopeOf(e.Addr).NonLoopback(),
+			})
+			for i, child := range g.sockets {
 				if i == 0 {
 					continue
 				}
-				out = append(out, viewRow{e: e, group: g.key, grouped: true, fold: foldChild, last: i == len(g.sockets)-1})
+				out = append(out, viewRow{
+					e:           child,
+					group:       g.key,
+					grouped:     true,
+					fold:        foldChild,
+					last:        i == len(g.sockets)-1,
+					nonLoopback: listen.ScopeOf(child.Addr).NonLoopback(),
+				})
 			}
 			continue
 		}
-		out = append(out, viewRow{e: g.sockets[0], group: g.key, grouped: true, fold: foldCollapsed, hidden: len(g.sockets) - 1})
+		out = append(out, viewRow{
+			e:           g.sockets[0],
+			group:       g.key,
+			grouped:     true,
+			fold:        foldCollapsed,
+			hidden:      len(g.sockets) - 1,
+			nonLoopback: groupHasNonLoopback(g.sockets),
+		})
 	}
 	return out
+}
+
+// groupHasNonLoopback reports whether any socket in the group is bound to a
+// non-loopback address, so a collapsed group does not hide a wildcard or
+// specific-IP listener behind a loopback representative.
+func groupHasNonLoopback(sockets []listen.Entry) bool {
+	for _, e := range sockets {
+		if listen.ScopeOf(e.Addr).NonLoopback() {
+			return true
+		}
+	}
+	return false
 }
 
 // sortGroups orders logical groups by their representative socket. It sorts
@@ -138,7 +179,7 @@ func flattenGroups(entries []listen.Entry, key listen.SortKey, desc bool, expand
 // with otherwise similar entries remain distinct.
 func sortGroups(groups []listenerGroup, key listen.SortKey, desc bool) {
 	sort.SliceStable(groups, func(i, j int) bool {
-		return repLess(groups[i].sockets[0], groups[j].sockets[0], key, desc)
+		return listen.Less(groups[i].sockets[0], groups[j].sockets[0], key, desc)
 	})
 }
 
@@ -154,18 +195,4 @@ func groupKeyForEntry(e listen.Entry, index int) groupKey {
 
 func isGroupable(key groupKey) bool {
 	return key.owner.kind != ownerAnonymous
-}
-
-// repLess reports whether a sorts strictly before b, deferring to
-// listen.SortBy so group order always matches the row order inside a group.
-// listen.SortBy is stable, so sorting the pair as [b, a] only puts a first when
-// a is strictly smaller; equal-comparing entries keep their input order and
-// repLess reports false, which keeps sort.SliceStable stable for ties.
-func repLess(a, b listen.Entry, key listen.SortKey, desc bool) bool {
-	if a == b {
-		return false
-	}
-	pair := []listen.Entry{b, a}
-	listen.SortBy(pair, key, desc)
-	return pair[0] == a
 }

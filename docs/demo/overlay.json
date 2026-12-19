@@ -1,0 +1,7 @@
+{
+  "Replace": {
+    "demo.go": "docs/demo/testdata/main.go",
+    "internal/listen/list.go": "docs/demo/testdata/listen/list.go",
+    "internal/tui/demo.go": "docs/demo/testdata/tui/actions.go"
+  }
+}

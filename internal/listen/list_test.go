@@ -48,6 +48,12 @@ func TestListFindsTCPListener(t *testing.T) {
 				if e.Start == 0 {
 					t.Fatal("expected process start identity")
 				}
+				if e.StartTime.IsZero() {
+					t.Fatal("expected process start time")
+				}
+				if e.StartTime.Location() != time.UTC {
+					t.Fatalf("StartTime location=%v, want UTC", e.StartTime.Location())
+				}
 				return
 			}
 		}

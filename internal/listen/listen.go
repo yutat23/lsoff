@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mattn/go-runewidth"
 )
@@ -56,20 +57,30 @@ func (s Source) MarshalJSON() ([]byte, error) {
 // Entry is a listening TCP/UDP endpoint and its ownership metadata. Docker
 // entries intentionally have no process identity.
 type Entry struct {
-	Proto             Proto  `json:"proto"`
-	Port              uint16 `json:"port"`
-	Addr              string `json:"addr"`
-	PID               int    `json:"pid"`
-	Name              string `json:"name"`
-	Path              string `json:"path"`
-	Cmdline           string `json:"cmdline"`
-	Cwd               string `json:"cwd"`
-	Project           string `json:"project"`
-	Start             uint64 `json:"-"`
-	Source            Source `json:"source,omitempty"`
-	ContainerID       string `json:"container_id,omitempty"`
-	ContainerPort     uint16 `json:"container_port,omitempty"`
-	ContainerProtocol string `json:"container_protocol,omitempty"`
+	Proto             Proto     `json:"proto"`
+	Port              uint16    `json:"port"`
+	Addr              string    `json:"addr"`
+	PID               int       `json:"pid"`
+	Name              string    `json:"name"`
+	Path              string    `json:"path"`
+	Cmdline           string    `json:"cmdline"`
+	Cwd               string    `json:"cwd"`
+	Project           string    `json:"project"`
+	Start             uint64    `json:"-"`
+	StartTime         time.Time `json:"start_time,omitzero"`
+	UDPUnverified     bool      `json:"udp_unverified,omitempty"`
+	Source            Source    `json:"source,omitempty"`
+	ContainerID       string    `json:"container_id,omitempty"`
+	ContainerPort     uint16    `json:"container_port,omitempty"`
+	ContainerProtocol string    `json:"container_protocol,omitempty"`
+}
+
+// ProtoLabel marks Windows UDP rows whose peer state cannot be determined.
+func (e Entry) ProtoLabel() string {
+	if e.UDPUnverified {
+		return "udp?"
+	}
+	return e.Proto.String()
 }
 
 // Key uniquely identifies a listener row.
@@ -96,17 +107,6 @@ func (e Entry) FilterValue() string {
 	}
 	parts = append(parts, SearchTerms(e.Proto, e.Port)...)
 	return strings.ToLower(strings.Join(parts, " "))
-}
-
-// FilterPort returns entries whose local port matches.
-func FilterPort(entries []Entry, port uint16) []Entry {
-	out := make([]Entry, 0, 4)
-	for _, e := range entries {
-		if e.Port == port {
-			out = append(out, e)
-		}
-	}
-	return out
 }
 
 // FilterProto keeps TCP and/or UDP rows. If both flags are false, all rows are kept.
@@ -200,25 +200,29 @@ func Sort(entries []Entry) {
 // SortBy orders listeners by key. Ties break on port, proto, addr, PID.
 func SortBy(entries []Entry, key SortKey, desc bool) {
 	sort.SliceStable(entries, func(i, j int) bool {
-		a, b := entries[i], entries[j]
-		c := compareEntries(a, b, key)
-		if c == 0 {
-			c = cmp.Compare(a.Port, b.Port)
-		}
-		if c == 0 {
-			c = cmp.Compare(a.Proto, b.Proto)
-		}
-		if c == 0 {
-			c = strings.Compare(a.Addr, b.Addr)
-		}
-		if c == 0 {
-			c = cmp.Compare(a.PID, b.PID)
-		}
-		if desc {
-			return c > 0
-		}
-		return c < 0
+		return Less(entries[i], entries[j], key, desc)
 	})
+}
+
+// Less compares two listeners with the same tie breakers as SortBy.
+func Less(a, b Entry, key SortKey, desc bool) bool {
+	c := compareEntries(a, b, key)
+	if c == 0 {
+		c = cmp.Compare(a.Port, b.Port)
+	}
+	if c == 0 {
+		c = cmp.Compare(a.Proto, b.Proto)
+	}
+	if c == 0 {
+		c = strings.Compare(a.Addr, b.Addr)
+	}
+	if c == 0 {
+		c = cmp.Compare(a.PID, b.PID)
+	}
+	if desc {
+		return c > 0
+	}
+	return c < 0
 }
 
 func compareEntries(a, b Entry, key SortKey) int {
@@ -298,7 +302,7 @@ func FormatTable(w io.Writer, entries []Entry) error {
 	rows = append(rows, tableHeader)
 	for _, e := range entries {
 		rows = append(rows, []string{
-			e.Proto.String(),
+			e.ProtoLabel(),
 			strconv.FormatUint(uint64(e.Port), 10),
 			displayCell(e.Addr),
 			pidString(e.PID),
@@ -356,11 +360,16 @@ func FormatJSON(w io.Writer, entries []Entry) error {
 	enc.SetIndent("", "  ")
 	type row struct {
 		Entry
-		Service string `json:"service,omitempty"`
+		Service   string    `json:"service,omitempty"`
+		BindScope BindScope `json:"bind_scope"`
 	}
 	out := make([]row, len(entries))
 	for i, e := range entries {
-		out[i] = row{Entry: e, Service: ServiceName(e.Proto, e.Port)}
+		out[i] = row{
+			Entry:     e,
+			Service:   ServiceName(e.Proto, e.Port),
+			BindScope: ScopeOf(e.Addr),
+		}
 	}
 	return enc.Encode(out)
 }

@@ -4,6 +4,8 @@ package listen
 
 import (
 	"encoding/binary"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -107,5 +109,20 @@ func TestParseHexAddrBadInput(t *testing.T) {
 	}
 	if _, _, err := parseHexAddr("ZZZZZZZZ:1F90", false); err == nil {
 		t.Fatal("want error: not hex")
+	}
+}
+
+func TestUDPRemotePortZero(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "udp")
+	data := "header\n" +
+		"0: 0100007F:1234 0100007F:0000 01 0 0 0 0 0 10\n" +
+		"1: 0100007F:1234 00000000:0000 07 0 0 0 0 0 11\n" +
+		"2: 0100007F:1234 0100007F:0000 07 0 0 0 0 0 12\n"
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := parseProcNet(path, UDP, false, false)
+	if err != nil || len(got) != 1 || got[0].ino != "11" {
+		t.Fatalf("got %+v, err %v", got, err)
 	}
 }

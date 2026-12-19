@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"math/rand"
 	"strings"
 	"testing"
 
@@ -142,7 +143,7 @@ func TestFlattenGroupsDockerOwnerUsesContainerID(t *testing.T) {
 }
 
 func TestDockerGroupFiltersAndExpansion(t *testing.T) {
-	m := newModel(false, false, false, "")
+	m := newModel(Options{})
 	m.width = 100
 	m.height = 24
 	m.loading = false
@@ -191,7 +192,7 @@ func TestDockerGroupFiltersAndExpansion(t *testing.T) {
 }
 
 func TestEnterTogglesFold(t *testing.T) {
-	m := newModel(false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.loading = false
@@ -211,7 +212,7 @@ func TestEnterTogglesFold(t *testing.T) {
 }
 
 func TestCollapsingSelectedChildKeepsGroupSelected(t *testing.T) {
-	m := newModel(false, false, false, "")
+	m := newModel(Options{})
 	m.width = 80
 	m.height = 24
 	m.loading = false
@@ -290,5 +291,87 @@ func TestSortGroupsOrderMatchesSortBy(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestNonLoopbackGroupCollapsedAndFiltered(t *testing.T) {
+	in := []listen.Entry{
+		{PID: 7, Proto: listen.TCP, Port: 3000, Addr: "127.0.0.1", Name: "vite"},
+		{PID: 7, Proto: listen.TCP, Port: 3000, Addr: "0.0.0.0", Name: "vite"},
+	}
+
+	// Descending sort puts 127.0.0.1 before 0.0.0.0 so the loopback socket is
+	// the group representative. The collapsed row must still be marked "!" so
+	// the hidden wildcard socket is not missed.
+	rows := flattenGroups(in, listen.SortPort, true, nil)
+	if len(rows) != 1 || rows[0].fold != foldCollapsed || rows[0].hidden != 1 {
+		t.Fatalf("collapsed rows=%+v", rows)
+	}
+	if rows[0].e.Addr != "127.0.0.1" {
+		t.Fatalf("precondition: representative=%q, want 127.0.0.1", rows[0].e.Addr)
+	}
+	if !rows[0].nonLoopback {
+		t.Fatalf("collapsed row with hidden 0.0.0.0 child should have nonLoopback=true: %+v", rows[0])
+	}
+	m := model{width: 100}
+	if got := cellX(t, m.formatRow(rows[0], false), "!"); got != colAddrX+20 {
+		t.Fatalf("collapsed row marker at column %d, want %d", got, colAddrX+20)
+	}
+
+	// Once expanded, each row reflects only its own socket's bind scope.
+	expanded := flattenGroups(in, listen.SortPort, true, expandedFor(in[0]))
+	if len(expanded) != 2 {
+		t.Fatalf("expanded len=%d, want 2: %+v", len(expanded), expanded)
+	}
+	if expanded[0].fold != foldExpanded || expanded[0].e.Addr != "127.0.0.1" || expanded[0].nonLoopback {
+		t.Fatalf("expanded loopback parent should not be marked non-loopback: %+v", expanded[0])
+	}
+	if expanded[1].fold != foldChild || expanded[1].e.Addr != "0.0.0.0" || !expanded[1].nonLoopback {
+		t.Fatalf("expanded wildcard child should be marked non-loopback: %+v", expanded[1])
+	}
+
+	// A collapsed group with only loopback sockets must not be marked.
+	loopOnly := flattenGroups([]listen.Entry{
+		{PID: 8, Proto: listen.TCP, Port: 3001, Addr: "127.0.0.1", Name: "vite"},
+		{PID: 8, Proto: listen.TCP, Port: 3001, Addr: "::1", Name: "vite"},
+	}, listen.SortPort, false, nil)
+	if len(loopOnly) != 1 || loopOnly[0].fold != foldCollapsed || loopOnly[0].nonLoopback {
+		t.Fatalf("loopback-only group marked non-loopback: %+v", loopOnly)
+	}
+
+	// Filtering happens before grouping: with e on, the wildcard socket survives
+	// even though the loopback socket was the group's representative.
+	mm := newModel(Options{})
+	mm.width = 100
+	mm.height = 24
+	mm.loading = false
+	mm.sortDesc = true
+	mm.all = in
+	mm.applyFilter()
+	if len(mm.rows) != 1 || mm.rows[0].e.Addr != "127.0.0.1" || !mm.rows[0].nonLoopback {
+		t.Fatalf("precondition before e: %+v", mm.rows)
+	}
+
+	next, _ := mm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("e")})
+	mm = next.(model)
+	if len(mm.rows) != 1 || mm.rows[0].fold != foldNone || mm.rows[0].e.Addr != "0.0.0.0" || !mm.rows[0].nonLoopback {
+		t.Fatalf("with e on, expected surviving wildcard socket: %+v", mm.rows)
+	}
+
+	next, _ = mm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("e")})
+	mm = next.(model)
+	if len(mm.rows) != 1 || mm.rows[0].fold != foldCollapsed || mm.rows[0].hidden != 1 || !mm.rows[0].nonLoopback {
+		t.Fatalf("after toggling e off, expected collapsed group restored: %+v", mm.rows)
+	}
+}
+
+func BenchmarkFlattenGroups(b *testing.B) {
+	entries := make([]listen.Entry, 1000)
+	for i, port := range rand.New(rand.NewSource(1)).Perm(len(entries)) {
+		entries[i] = listen.Entry{PID: i + 1, Port: uint16(port), Addr: "127.0.0.1"}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		flattenGroups(entries, listen.SortPort, false, nil)
 	}
 }

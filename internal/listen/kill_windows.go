@@ -24,3 +24,6 @@ func Kill(id Ident) error {
 	}
 	return windows.TerminateProcess(h, 1)
 }
+
+// Windows has no Unix-style "already gone" success convention.
+func ignoreGone(err error) error { return err }

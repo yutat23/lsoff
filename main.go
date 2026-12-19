@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -20,19 +21,20 @@ var version = "0.1.6"
 var listAll = listen.List
 
 // killOne terminates one process. Tests replace it so no real process dies.
-var killOne = listen.Kill
+var killOne = listen.KillListener
 
 type config struct {
-	tcp     bool
-	udp     bool
-	pid     bool
-	json    bool
-	kill    bool
-	yes     bool
-	help    bool
-	version bool
-	port    *uint16
-	query   string
+	tcp         bool
+	udp         bool
+	pid         bool
+	nonLoopback bool
+	json        bool
+	kill        bool
+	yes         bool
+	help        bool
+	version     bool
+	ports       []listen.PortRange
+	query       string
 }
 
 type exitError struct {
@@ -70,32 +72,35 @@ func run(args []string, in io.Reader, out, errw io.Writer) error {
 		return nil
 	}
 
-	useTUI := cfg.port == nil && !cfg.json && !cfg.kill && isTTY(out)
+	useTUI := len(cfg.ports) == 0 && !cfg.json && !cfg.kill && isTTY(out)
 	if useTUI {
-		return tui.Run(cfg.tcp, cfg.udp, cfg.pid, cfg.query)
+		return tui.Run(tui.Options{TCP: cfg.tcp, UDP: cfg.udp, OnlyPID: cfg.pid, NonLoopback: cfg.nonLoopback, Query: cfg.query})
 	}
-	entries, err := listAll()
+	allEntries, err := listAll()
 	if err != nil {
 		return err
 	}
-	entries = listen.FilterProto(entries, cfg.tcp, cfg.udp)
+	entries := listen.FilterProto(allEntries, cfg.tcp, cfg.udp)
 	if cfg.pid {
 		entries = listen.FilterHasPID(entries)
 	}
-	if cfg.port != nil {
-		entries = listen.FilterPort(entries, *cfg.port)
+	if cfg.nonLoopback {
+		entries = listen.FilterNonLoopback(entries)
+	}
+	if len(cfg.ports) > 0 {
+		entries = listen.FilterPorts(entries, cfg.ports)
 	}
 	if cfg.query != "" {
 		entries = listen.FilterQuery(entries, cfg.query)
 	}
 
 	if cfg.kill {
-		return runKill(cfg, entries, in, out, errw)
+		return runKill(cfg, entries, allEntries, in, out, errw)
 	}
 
-	// -p is a view filter like -t / -u, so an empty result is not an error.
+	// -p and -e are view filters like -t / -u, so an empty result is not an error.
 	// Only an explicit lookup (port or query) that matches nothing exits 1.
-	if len(entries) == 0 && (cfg.port != nil || cfg.query != "") {
+	if len(entries) == 0 && (len(cfg.ports) > 0 || cfg.query != "") {
 		return &exitError{code: 1, msg: noneFound(cfg)}
 	}
 	if cfg.json {
@@ -104,16 +109,48 @@ func run(args []string, in io.Reader, out, errw io.Writer) error {
 	return listen.FormatTable(out, entries)
 }
 
-func runKill(cfg config, entries []listen.Entry, in io.Reader, out, errw io.Writer) error {
+func runKill(cfg config, entries, all []listen.Entry, in io.Reader, out, errw io.Writer) error {
 	if len(entries) == 0 {
 		return &exitError{code: 1, msg: noneFound(cfg)}
 	}
 	if err := listen.FormatTable(out, entries); err != nil {
 		return err
 	}
-	ids := listen.UniqueIdents(entries)
+	targets, conflicts := listen.KillTargets(entries)
+	for _, pid := range conflicts {
+		fmt.Fprintf(errw, "pid %d: process identity differs between rows (pid reused?); not killing\n", pid)
+	}
+	failed := len(conflicts) > 0
+	eligible := targets[:0]
+	var ids []listen.Ident
+	for _, target := range targets {
+		if err := listen.KillRestriction(target, all); err != nil {
+			fmt.Fprintf(errw, "pid %d: %v\n", target.PID, err)
+			failed = true
+			continue
+		}
+		eligible = append(eligible, target)
+		ids = append(ids, target.Ident())
+	}
 	if len(ids) == 0 {
+		if failed {
+			return &exitError{code: 1}
+		}
 		return &exitError{code: 1, msg: noPIDsToKill(entries)}
+	}
+	printOtherListeners(errw, ids, entries, all)
+	skipped := 0
+	for _, e := range entries {
+		if e.PID <= 0 {
+			skipped++
+		}
+	}
+	if skipped > 0 {
+		label := "listeners"
+		if skipped == 1 {
+			label = "listener"
+		}
+		fmt.Fprintf(errw, "skipping %d %s with no pid (Docker or unknown owner)\n", skipped, label)
 	}
 	pids := make([]int, len(ids))
 	for i, id := range ids {
@@ -129,9 +166,9 @@ func runKill(cfg config, entries []listen.Entry, in io.Reader, out, errw io.Writ
 			return &exitError{code: 1}
 		}
 	}
-	failed := false
-	for _, id := range ids {
-		if err := killOne(id); err != nil {
+	for _, target := range eligible {
+		id := target.Ident()
+		if err := killOne(target); err != nil {
 			fmt.Fprintf(errw, "pid %d: %v\n", id.PID, err)
 			failed = true
 			continue
@@ -139,10 +176,93 @@ func runKill(cfg config, entries []listen.Entry, in io.Reader, out, errw io.Writ
 		fmt.Fprintf(errw, "killed pid %d\n", id.PID)
 	}
 	if failed {
-		// Each failure was already reported above.
+		// Each failure or conflict was already reported above.
 		return &exitError{code: 1}
 	}
 	return nil
+}
+
+type protoPort struct {
+	proto listen.Proto
+	port  uint16
+}
+
+// printOtherListeners reports sockets owned by each target in the full listing
+// that are outside the matched rows, because killing a process closes all of
+// its sockets regardless of view or port filters.
+func printOtherListeners(errw io.Writer, ids []listen.Ident, matched, all []listen.Entry) {
+	for _, id := range ids {
+		seenMatched := make(map[string]bool)
+		matchedPorts := make(map[protoPort]bool)
+		name := ""
+		for _, e := range matched {
+			if !sameProcess(id, e) {
+				continue
+			}
+			seenMatched[e.Key()] = true
+			matchedPorts[protoPort{e.Proto, e.Port}] = true
+			if name == "" && e.Name != "" {
+				name = listen.SanitizeDisplay(e.Name)
+			}
+		}
+		seenExtra := make(map[protoPort]struct{})
+		var extras []protoPort
+		var hidden []string
+		for _, e := range all {
+			if !sameProcess(id, e) {
+				continue
+			}
+			if name == "" && e.Name != "" {
+				name = listen.SanitizeDisplay(e.Name)
+			}
+			pp := protoPort{proto: e.Proto, port: e.Port}
+			if seenMatched[e.Key()] {
+				continue
+			}
+			if matchedPorts[pp] || e.UDPUnverified {
+				hidden = append(hidden, e.ProtoLabel()+" "+listen.SanitizeDisplay(listen.Endpoint(e)))
+				seenMatched[e.Key()] = true
+				continue
+			}
+			if _, ok := seenExtra[pp]; ok {
+				continue
+			}
+			seenExtra[pp] = struct{}{}
+			extras = append(extras, pp)
+		}
+		if len(hidden) > 0 {
+			sort.Strings(hidden)
+			fmt.Fprintf(errw, "pid %d also has filtered sockets: %s\n", id.PID, strings.Join(hidden, ", "))
+		}
+		if len(extras) == 0 {
+			continue
+		}
+		sort.Slice(extras, func(i, j int) bool {
+			if extras[i].proto != extras[j].proto {
+				return extras[i].proto < extras[j].proto
+			}
+			return extras[i].port < extras[j].port
+		})
+		parts := make([]string, len(extras))
+		for i, pp := range extras {
+			parts[i] = fmt.Sprintf("%s/%d", pp.proto, pp.port)
+		}
+		if name != "" {
+			fmt.Fprintf(errw, "pid %d (%s) also listens on %s\n", id.PID, name, strings.Join(parts, ", "))
+		} else {
+			fmt.Fprintf(errw, "pid %d also listens on %s\n", id.PID, strings.Join(parts, ", "))
+		}
+	}
+}
+
+func sameProcess(id listen.Ident, e listen.Entry) bool {
+	if e.PID != id.PID {
+		return false
+	}
+	if id.Start != 0 && e.Start != 0 && e.Start != id.Start {
+		return false
+	}
+	return true
 }
 
 // noPIDsToKill explains why entries have nothing to kill. Docker rows never
@@ -196,11 +316,17 @@ func confirmKill(in io.Reader, errw io.Writer, pids []int) (bool, error) {
 }
 
 func noneFound(cfg config) string {
+	hasPorts := len(cfg.ports) > 0
+	singlePort := len(cfg.ports) == 1 && cfg.ports[0].Lo == cfg.ports[0].Hi
 	switch {
-	case cfg.port != nil && cfg.query != "":
-		return fmt.Sprintf("no listeners on port %d matching %q", *cfg.port, cfg.query)
-	case cfg.port != nil:
-		return fmt.Sprintf("no listeners on port %d", *cfg.port)
+	case singlePort && cfg.query != "":
+		return fmt.Sprintf("no listeners on port %d matching %q", cfg.ports[0].Lo, cfg.query)
+	case singlePort:
+		return fmt.Sprintf("no listeners on port %d", cfg.ports[0].Lo)
+	case hasPorts && cfg.query != "":
+		return fmt.Sprintf("no listeners on ports %s matching %q", listen.FormatPorts(cfg.ports), cfg.query)
+	case hasPorts:
+		return fmt.Sprintf("no listeners on ports %s", listen.FormatPorts(cfg.ports))
 	case cfg.query != "":
 		return fmt.Sprintf("no listeners matching %q", cfg.query)
 	default:
@@ -231,6 +357,8 @@ func parseArgs(args []string) (config, error) {
 			cfg.udp = true
 		case a == "-p" || a == "--pid":
 			cfg.pid = true
+		case a == "-e" || a == "--non-loopback":
+			cfg.nonLoopback = true
 		case a == "-j" || a == "--json":
 			cfg.json = true
 		case a == "-k" || a == "--kill":
@@ -257,23 +385,31 @@ func parseArgs(args []string) (config, error) {
 		return cfg, fmt.Errorf("too many arguments\n\n%s", usage())
 	}
 	if len(positional) == 1 {
-		n, err := strconv.ParseUint(positional[0], 10, 16)
-		if err != nil {
-			if isDigits(positional[0]) {
+		arg := positional[0]
+		switch {
+		case isDigits(arg):
+			n, err := strconv.ParseUint(arg, 10, 16)
+			if err != nil {
 				// All digits but not a port: a typo, not a search term.
-				return cfg, fmt.Errorf("invalid port %q (must be 0-65535)", positional[0])
+				return cfg, fmt.Errorf("invalid port %q (must be 0-65535)", arg)
 			}
-			if cfg.query != "" {
-				return cfg, fmt.Errorf("too many search terms (use quotes: %q)", cfg.query+" "+positional[0])
-			}
-			cfg.query = positional[0]
-		} else {
 			p := uint16(n)
-			cfg.port = &p
+			cfg.ports = []listen.PortRange{{Lo: p, Hi: p}}
+		case isPortSpec(arg):
+			rs, err := listen.ParsePorts(arg)
+			if err != nil {
+				return cfg, err
+			}
+			cfg.ports = rs
+		default:
+			if cfg.query != "" {
+				return cfg, fmt.Errorf("too many search terms (use quotes: %q)", cfg.query+" "+arg)
+			}
+			cfg.query = arg
 		}
 	}
-	if cfg.kill && cfg.port == nil {
-		return cfg, fmt.Errorf("-k requires a port\n\n%s", usage())
+	if cfg.kill && len(cfg.ports) == 0 {
+		return cfg, fmt.Errorf("-k requires a port or port list\n\n%s", usage())
 	}
 	if cfg.kill && cfg.json {
 		return cfg, fmt.Errorf("cannot combine -k and --json")
@@ -297,48 +433,51 @@ func isDigits(s string) bool {
 	return true
 }
 
+// Recognize numeric lists even with spaces around separators. Preserve
+// space-separated numbers without separators as an AND search.
+func isPortSpec(s string) bool {
+	hasDigit, separator, space := false, false, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= '0' && c <= '9':
+			hasDigit = true
+		case c == ',' || c == '-':
+			separator = true
+		case c == ' ' || c == '\t':
+			space = true
+		default:
+			return false
+		}
+	}
+	return hasDigit && (separator || !space)
+}
+
 func usage() string {
 	return `lsoff - list listening TCP/UDP ports
 
 Usage:
   lsoff              interactive TUI (table if stdout is not a TTY)
-  lsoff <port>       show processes listening on port
+  lsoff <ports>      show processes on 8080, 3000-3010 or 3000,5173
   lsoff <query>      search by name, project, path, pid, or port substring
-  lsoff -k <port>    kill those processes (asks for confirmation)
+  lsoff -k <ports>   kill those processes (asks for confirmation)
   lsoff -h           help
   lsoff -v           version
 
 Flags:
-  -t, --tcp          TCP only
-  -u, --udp          UDP only
-  -p, --pid          hide rows with an unknown PID
-  -q, --query <str>  search (name, project, path, pid, port); words are AND
-  -j, --json         JSON output
-  -k, --kill         kill processes on <port>
-  -y, --yes          do not ask before -k (required if stdin is not a TTY)
+  -t, --tcp            TCP only
+  -u, --udp            UDP only
+  -p, --pid            hide rows with an unknown PID
+  -e, --non-loopback   only listeners not bound to loopback (any or a specific IP)
+  -q, --query <str>    search (name, project, path, pid, port); words are AND
+  -j, --json           JSON output
+  -k, --kill           kill processes on <ports>
+  -y, --yes            do not ask before -k (required if stdin is not a TTY)
+
+Safety:
+  Docker forwarding processes are protected. Windows udp? rows have
+  unknown peer state and cannot independently qualify a PID for -k.
 
 TUI:
-  / or click Search      filter as you type
-  ctrl+f                 same as /
-  enter while searching  keep the filter, return to the list
-  ↑/↓ / j/k / wheel      move
-  ctrl+p / ctrl+n        move up / down
-  ctrl+u / ctrl+d        page up / down
-  pgup / pgdn            page up / down
-  g / G / home / end     first / last row
-  click a row            select it
-  click header           sort by column
-  p                      hide rows with an unknown PID
-  4 / 6                  IPv4 / IPv6 only (same key again shows both)
-  y                      copy addr:port
-  a                      auto-refresh every 2s
-  s / S                  sort / reverse
-  enter / space          expand or collapse a group
-  click ▸                expand or collapse a group
-  h / l / ← / →          collapse / expand
-  esc / ctrl+c           clear search
-  r / ctrl+r             reload now
-  x                      kill selected process (asks for confirmation)
-  q / ctrl+c             quit (outside search)
-`
+` + tui.KeyHelp
 }
