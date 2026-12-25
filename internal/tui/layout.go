@@ -16,17 +16,33 @@ const (
 // Table grid, in terminal cells. The tree connectors (├─ / └─) are two cells
 // wide, so the mark column is markWidth wide and narrower marks (▸ / ▾ / none)
 // are padded to it. That keeps PROTO and every column after it on the header's
-// grid for parent and child rows alike. formatHeader and formatRow must use the
-// widths these offsets are built from; TestRowsAlignWithHeader checks that.
+// grid for parent and child rows alike. Columns after ADDRESS shift right by
+// m.addrExtra cells together.
 const (
 	markWidth   = 2
+	addrWidth   = 19
+	addrColumn  = addrWidth + 2     // space and non-loopback marker
 	colProtoX   = 1 + markWidth + 1 // leading space, mark, space
 	colPortX    = colProtoX + 5 + 2 // PROTO is 5 cells ("PROTO"), then a 2-cell gap
 	colAddrX    = colPortX + 5 + 2
-	colPIDX     = colAddrX + 21 + 2
+	colPIDX     = colAddrX + addrColumn + 2
 	colProjectX = colPIDX + 7 + 2
 	colProcessX = colProjectX + 14 + 2
 )
+
+// fitAddress uses only space left after the header and every unpadded row.
+// Measure the whole filtered table so scrolling doesn't move the columns.
+func (m *model) fitAddress() {
+	longestAddr := addrWidth
+	longestLine := colProcessX + len("PROCESS")
+	for i := range m.rows {
+		r := &m.rows[i]
+		longestAddr = max(longestAddr, lipgloss.Width(listen.SanitizeDisplay(r.e.Addr)))
+		pidOverflow := max(0, len(pidCell(r.e.PID))-7)
+		longestLine = max(longestLine, colProcessX+pidOverflow+lipgloss.Width(r.processLabel()))
+	}
+	m.addrExtra = max(0, min(longestAddr-addrWidth, m.width-longestLine))
+}
 
 // fitFilter sizes the search input to the terminal width. textinput renders
 // the prompt, Width cells of the query and one more cell for the cursor (past
@@ -60,17 +76,17 @@ func (m model) rowIndexAt(y int) (int, bool) {
 
 // sortKeyAtX maps a header click to a column. The gap before a column belongs
 // to the column on its left.
-func sortKeyAtX(x int) listen.SortKey {
+func (m model) sortKeyAtX(x int) listen.SortKey {
 	switch {
 	case x < colPortX:
 		return listen.SortProto
 	case x < colAddrX:
 		return listen.SortPort
-	case x < colPIDX:
+	case x < colPIDX+m.addrExtra:
 		return listen.SortAddr
-	case x < colProjectX:
+	case x < colProjectX+m.addrExtra:
 		return listen.SortPID
-	case x < colProcessX:
+	case x < colProcessX+m.addrExtra:
 		return listen.SortProject
 	default:
 		return listen.SortName

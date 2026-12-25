@@ -133,31 +133,26 @@ func protoLabel(tcp, udp bool) string {
 // clicks and the fold hit-test stay valid; a terminal too narrow for the grid
 // cuts the line at its edge instead of wrapping it onto the next row.
 func (m model) formatHeader() string {
-	return truncate(fmt.Sprintf("%s%-5s  %5s  %-21s  %7s  %-14s  %s",
-		strings.Repeat(" ", colProtoX), "PROTO", "PORT", "ADDRESS", "PID", "PROJECT", "PROCESS"), m.width)
+	return truncate(fmt.Sprintf("%s%-5s  %5s  %-*s  %7s  %-14s  %s",
+		strings.Repeat(" ", colProtoX), "PROTO", "PORT", addrColumn+m.addrExtra, "ADDRESS", "PID", "PROJECT", "PROCESS"), m.width)
+}
+
+func (r viewRow) processLabel() string {
+	name := dash(listen.SanitizeDisplay(r.e.Name))
+	if r.hidden > 0 {
+		return fmt.Sprintf("%s  +%d", name, r.hidden)
+	}
+	return name
 }
 
 func (m model) formatRow(r viewRow, selected bool) string {
 	e := r.e
-	name := listen.SanitizeDisplay(e.Name)
-	if name == "" {
-		name = "-"
-	}
-	if r.hidden > 0 {
-		name = fmt.Sprintf("%s  +%d", name, r.hidden)
-	}
-	proj := listen.SanitizeDisplay(e.Project)
-	if proj == "" {
-		proj = "-"
-	}
-	maxName := max(8, m.width-colProcessX)
 	// Text columns are truncated and padded by display width: CJK characters
-	// take two cells, so %-21s / %-14s would shift every column after them.
-	// ADDRESS keeps its 21-cell column width: 19 cells for the address, one
-	// space, and a 1-cell ASCII "!" marker for non-loopback rows (ambiguous-
-	// width symbols would shift columns on CJK terminals).
-	name = truncate(name, maxName)
-	addr := padRight(truncate(listen.SanitizeDisplay(e.Addr), 19), 19)
+	// take two cells, so padding by rune count would shift later columns.
+	proj := dash(listen.SanitizeDisplay(e.Project))
+	name := truncate(r.processLabel(), max(8, m.width-colProcessX-m.addrExtra))
+	w := addrWidth + m.addrExtra
+	addr := padRight(truncate(listen.SanitizeDisplay(e.Addr), w), w)
 	scopeMark := " "
 	if r.nonLoopback {
 		scopeMark = "!"
