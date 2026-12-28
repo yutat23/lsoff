@@ -153,6 +153,8 @@ func (m model) formatRow(r viewRow, selected bool) string {
 	name := truncate(r.processLabel(), max(8, m.width-colProcessX-m.addrExtra))
 	w := addrWidth + m.addrExtra
 	addr := padRight(truncate(listen.SanitizeDisplay(e.Addr), w), w)
+	// Use ASCII "!" so the non-loopback marker occupies exactly one cell
+	// even on CJK terminals, keeping subsequent columns aligned.
 	scopeMark := " "
 	if r.nonLoopback {
 		scopeMark = "!"
