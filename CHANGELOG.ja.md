@@ -8,6 +8,12 @@
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-28
+
+### Changed
+
+- TUI: プロセス名の表示に必要な幅を確保したうえで、端末の余白に合わせて `ADDRESS` 列を広げ、長い IPv6 アドレスの省略を減らした。[@moonfruit](https://github.com/moonfruit) さんの貢献に感謝します（[#6](https://github.com/yutat23/lsoff/pull/6)）。
+
 ## [0.1.7] - 2026-12-19
 
 ### Added
@@ -112,7 +118,8 @@
 
 - 初回リリース。Windows / Linux / macOS で LISTEN 中の TCP/UDP ポートを一覧し、TUI と任意の kill を提供する。
 
-[Unreleased]: https://github.com/yutat23/lsoff/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/yutat23/lsoff/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/yutat23/lsoff/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/yutat23/lsoff/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/yutat23/lsoff/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/yutat23/lsoff/compare/v0.1.4...v0.1.5

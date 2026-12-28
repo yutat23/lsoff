@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-28
+
+### Changed
+
+- TUI: use spare terminal width to show more of long IPv6 addresses in the `ADDRESS` column while keeping process names visible. Thanks to [@moonfruit](https://github.com/moonfruit) for [#6](https://github.com/yutat23/lsoff/pull/6).
+
 ## [0.1.7] - 2026-12-19
 
 ### Added
@@ -113,7 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release: list listening TCP/UDP ports on Windows, Linux, and macOS, with an interactive TUI and optional kill.
 
-[Unreleased]: https://github.com/yutat23/lsoff/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/yutat23/lsoff/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/yutat23/lsoff/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/yutat23/lsoff/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/yutat23/lsoff/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/yutat23/lsoff/compare/v0.1.4...v0.1.5
