@@ -27,7 +27,7 @@ func (m model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return m, textinput.Blink
 		}
 		if msg.Y == viewHeaderY {
-			key := sortKeyAtX(msg.X)
+			key := m.sortKeyAtX(msg.X)
 			if key == m.sortKey {
 				m.sortDesc = !m.sortDesc
 			} else {

@@ -88,6 +88,7 @@ func (m *model) applyFilter() {
 	}
 	filtered := listen.FilterQuery(entries, m.filter.Value())
 	m.rows = flattenGroups(filtered, m.sortKey, m.sortDesc, m.expanded)
+	m.fitAddress()
 	for _, id := range keep {
 		for i, r := range m.rows {
 			if r.id() == id || r.e.Key() == id {

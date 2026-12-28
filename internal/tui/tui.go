@@ -45,6 +45,7 @@ type model struct {
 	offset      int
 	width       int
 	height      int
+	addrExtra   int
 	filter      textinput.Model
 	filtering   bool
 	confirm     bool
@@ -174,6 +175,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.fitFilter()
+		m.fitAddress()
 		m.clamp()
 		return m, nil
 

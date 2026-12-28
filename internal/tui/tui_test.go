@@ -376,19 +376,103 @@ func TestRowsAlignWithHeader(t *testing.T) {
 	}
 }
 
+func TestAddressUsesSpareWidth(t *testing.T) {
+	const addr = "2001:db8:85a3::8a2e:370:7334"
+	m := newModel(Options{})
+	m.all = []listen.Entry{
+		{Port: 8080, Addr: addr, PID: 900, Project: "lsoff", Name: "node"},
+		{Port: 9090, Addr: "127.0.0.1", PID: 901, Name: "数据库服务"},
+		{Port: 9090, Addr: "::1", PID: 901, Name: "数据库服务"},
+	}
+	m.applyFilter()
+	// The longest PROCESS is on a different row and includes the folded count.
+	const process = "数据库服务  +1"
+	base := colProcessX + lipgloss.Width(process)
+	for _, tc := range []struct{ width, addrWidth int }{
+		{base, 19},
+		{base + 1, 20},
+		{base + 5, 24},
+		{120, len(addr)},
+		{base - 1, 19},
+	} {
+		next, _ := m.Update(tea.WindowSizeMsg{Width: tc.width, Height: 24})
+		m = next.(model)
+		lines := strings.Split(m.View(), "\n")
+		header, first, second := lines[viewHeaderY], lines[viewRowsY], lines[viewRowsY+1]
+		if want := truncate(addr, tc.addrWidth) + " !"; !strings.Contains(listen.SanitizeDisplay(first), want) {
+			t.Errorf("width %d: expected %q in %q", tc.width, want, first)
+		}
+		if got, want := cellX(t, header, "PROCESS"), colProcessX+tc.addrWidth-19; got != want {
+			t.Errorf("width %d: PROCESS at %d, want %d", tc.width, got, want)
+		}
+		for _, c := range headerCells[3:] {
+			if cellX(t, first, c.value) != cellX(t, header, c.label) {
+				t.Errorf("width %d: %s misaligned: %q / %q", tc.width, c.label, header, first)
+			}
+		}
+		if tc.width >= base && !strings.HasSuffix(listen.SanitizeDisplay(second), process) {
+			t.Errorf("width %d: lost process text: %q", tc.width, second)
+		}
+		for _, line := range []string{header, first, second} {
+			if lipgloss.Width(line) > tc.width {
+				t.Errorf("width %d: line too wide: %q", tc.width, line)
+			}
+		}
+	}
+}
+
+func TestAddressWidthFollowsGroups(t *testing.T) {
+	m := newModel(Options{})
+	m.width, m.height = colProcessX+len("PROCESS")+3, 15 // Only the first row fits.
+	m.all = []listen.Entry{
+		{Port: 8080, Addr: "127.0.0.1", PID: 900, Name: "node"},
+		{Port: 8080, Addr: "2001:db8:85a3::8a2e:370:7334", PID: 900, Name: "node"},
+	}
+	m.applyFilter()
+	if got := cellX(t, m.formatHeader(), "PROCESS"); got != colProcessX {
+		t.Fatalf("hidden address shifted PROCESS to %d", got)
+	}
+	m.setFold(true)
+	if got := m.formatHeader(); !strings.HasSuffix(got, "PROCESS") || lipgloss.Width(got) != m.width {
+		t.Fatalf("expanded address should use all space up to the header limit: %q", got)
+	}
+	m.toggleIPFamily(IPFamilyV4)
+	if got := cellX(t, m.formatHeader(), "PROCESS"); got != colProcessX {
+		t.Fatalf("filtered address shifted PROCESS to %d", got)
+	}
+}
+
+func TestExpandedAddressHeaderClicks(t *testing.T) {
+	m := newModel(Options{})
+	m.width, m.height = 120, 24
+	m.all = []listen.Entry{{Addr: "2001:db8:85a3::8a2e:370:7334", Name: "node"}}
+	m.applyFilter()
+	header := m.formatHeader()
+	for _, c := range headerCells {
+		x := cellX(t, header, c.label)
+		if c.sort == listen.SortAddr {
+			x = colPIDX // The old PID column now lies inside ADDRESS.
+		}
+		next, _ := m.Update(tea.MouseMsg{X: x, Y: viewHeaderY, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+		if got := next.(model).sortKey; got != c.sort {
+			t.Errorf("click on %s (x=%d): got %v, want %v", c.label, x, got, c.sort)
+		}
+	}
+}
+
 func TestSortKeyAtX(t *testing.T) {
 	m := model{width: 120}
 	header := m.formatHeader()
 	for _, c := range headerCells {
 		x := cellX(t, header, c.label)
-		if got := sortKeyAtX(x); got != c.sort {
+		if got := m.sortKeyAtX(x); got != c.sort {
 			t.Fatalf("click on %s (x=%d): got %v, want %v", c.label, x, got, c.sort)
 		}
 	}
-	if sortKeyAtX(0) != listen.SortProto {
+	if m.sortKeyAtX(0) != listen.SortProto {
 		t.Fatal("click on the mark column should sort by proto")
 	}
-	if sortKeyAtX(1000) != listen.SortName {
+	if m.sortKeyAtX(1000) != listen.SortName {
 		t.Fatal("click past the last column should sort by name")
 	}
 }
@@ -1642,7 +1726,7 @@ func TestInitialNonLoopback(t *testing.T) {
 }
 
 func TestFormatRowScopeMarker(t *testing.T) {
-	m := model{width: 120}
+	m := model{width: colProcessX + len("PROCESS")} // No room to widen ADDRESS.
 	header := m.formatHeader()
 	longV6 := "2001:db8:85a3::8a2e:370:7334"
 
