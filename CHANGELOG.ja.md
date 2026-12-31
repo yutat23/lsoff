@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Homebrew の配布元を公式の [`homebrew/core`](https://formulae.brew.sh/formula/lsoff) に移行した。`brew install lsoff` だけでインストールできる。`yutat23/tap` からインストール済みの場合は、`brew update` で更新元が切り替わる。
+
 ## [0.1.8] - 2026-12-28
 
 ### Changed

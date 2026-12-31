@@ -2,6 +2,7 @@
 
 [English](README.md) | [日本語](README.ja.md)
 
+[![Homebrew 版のバージョン](https://img.shields.io/homebrew/v/lsoff?logo=homebrew)](https://formulae.brew.sh/formula/lsoff)
 [![lsoff on The Terminal Index](https://cli.masoko.net/badge/lsoff.svg)](https://cli.masoko.net/tools/lsoff/)
 
 Windows / Linux / macOS で LISTEN 中の TCP/UDP ポートを一覧する CLI / TUI。
@@ -24,13 +25,11 @@ winget install yutat23.lsoff
 
 ### macOS / Linux（Homebrew）
 
-[Homebrew tap](https://github.com/yutat23/homebrew-tap) からインストールできます。Homebrew 6 ではサードパーティ tap を先に trust する必要があります。
-
 ```bash
-brew tap yutat23/tap
-brew trust yutat23/tap
 brew install lsoff
 ```
+
+`yutat23/tap` からインストール済みの場合は、`brew update` で更新元が [Homebrew 公式](https://formulae.brew.sh/formula/lsoff)に切り替わります。
 
 ### Go install
 

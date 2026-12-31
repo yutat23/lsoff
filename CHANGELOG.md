@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Homebrew now distributes lsoff through [`homebrew/core`](https://formulae.brew.sh/formula/lsoff). Install with `brew install lsoff`. Existing `yutat23/tap` installations switch to the official formula on `brew update`.
+
 ## [0.1.8] - 2026-12-28
 
 ### Changed
